@@ -1,0 +1,43 @@
+{
+  "raio_externo_mm": 71.62,
+  "abertura_graus": 120.0,
+  "litofania_mm": [
+    124.05,
+    37.81,
+    100.0
+  ],
+  "litofania_cm3": 28.71,
+  "litofania_fechada": true,
+  "base_mm": [
+    138.2,
+    48.61,
+    22.0
+  ],
+  "base_cm3": 55.98,
+  "base_fechada": true,
+  "painel_mm": [
+    124.05,
+    3.0,
+    100.0
+  ],
+  "cavidade_led_mm": {
+    "largura": 111.3,
+    "profundidade": 31.0,
+    "altura": 20.0
+  },
+  "rampa_led": "45°, face de ~14 mm, ao longo do fundo da cavidade",
+  "saida_cabo_mm": [
+    12,
+    6
+  ],
+  "interferencias_mm3": {
+    "litofania_base": 0.0,
+    "painel_base": 0.0,
+    "litofania_painel": 0.0
+  },
+  "altura_montada_mm": 114.0,
+  "recorte_foto_linhas": [
+    0,
+    870
+  ]
+}

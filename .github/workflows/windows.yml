@@ -1,0 +1,33 @@
+name: Windows - testes, executavel e instalador
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Dependencias
+        run: pip install -r requirements.txt pytest pyinstaller
+      - name: Testes
+        run: python -m pytest -q testes
+      - name: Executavel
+        run: pyinstaller --noconfirm --clean litofania.spec
+      - name: Conferencia do executavel
+        shell: pwsh
+        run: |
+          Start-Process -Wait -NoNewWindow dist\LitofaniaSenembi\LitofaniaSenembi.exe -ArgumentList '--exportar','testes\dados\imagem_teste.png','dist\conferência ç'
+          if (!(Test-Path 'dist\conferência ç\litofania_imagem_teste.stl')) { exit 1 }
+      - name: Instalador
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $env:LITOFANIA_VERSAO = python -c "import litofania;print(litofania.__version__)"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" instalador\litofania.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LitofaniaSenembi-instalador
+          path: dist/*-instalador.exe

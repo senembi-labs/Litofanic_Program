@@ -1,0 +1,5 @@
+# Execução (todas com licença que permite venda; ver LICENCAS.md)
+PySide6-Essentials>=6.7,<7
+numpy>=1.26
+opencv-python-headless>=4.9
+pillow>=10.3
