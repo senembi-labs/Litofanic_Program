@@ -1,4 +1,4 @@
-# Litofania Senembi — programa de Windows (versão 0.1.0)
+# Litofania Senembi — programa de Windows (versão 0.1.1)
 
 Transforma uma foto em litofania pronta para imprimir (STL binário, mm). Funciona sem internet:
 as fotos dos clientes não saem do computador.
@@ -73,10 +73,21 @@ Sem janela (conferência): `LitofaniaSenembi.exe --exportar foto.png pasta_saida
 1. Instale o Python 3.12 de 64 bits (python.org, marcar "Add to PATH") e o Inno Setup 6 (jrsoftware.org).
 2. Dê dois cliques em `gerar_instalador.bat`. Ele cria um `.venv`, instala as dependências, roda os testes,
    gera `dist\LitofaniaSenembi\` com o PyInstaller, confere o .exe com a imagem de teste e, com o Inno Setup
-   instalado, gera `dist\LitofaniaSenembi-0.1.0-instalador.exe`.
+   instalado, gera `dist\LitofaniaSenembi-<versão>-instalador.exe`.
 3. O instalador não pede administrador (instala para o usuário), cria atalho e pode associar `.litofania`.
 
 Também há `.github/workflows/windows.yml` para gerar o instalador no GitHub Actions (manual ou por tag `v*`).
+
+## Atualização automática
+
+Como o Pizza 3D: ao abrir, o programa consulta a última release de `senembi-labs/Litofanic_Program`.
+Se houver versão mais nova, pergunta, baixa o `…-instalador.exe`, roda em modo silencioso e reabre.
+Nada além dessa consulta sai do computador; sem internet ela falha em silêncio. Pode ser desligada
+no botão **Atualizações**.
+
+Para publicar uma versão: suba `__version__` em `litofania/__init__.py`, escreva `notas/<versão>.md`
+e crie a tag `v<versão>` no commit. O workflow do Windows roda os testes, gera o instalador e publica a
+release com ele; os programas instalados recebem o aviso na próxima abertura.
 
 ## Licenças
 

@@ -2,7 +2,7 @@
 ; Gerar: depois do PyInstaller, rodar  "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" instalador\litofania.iss
 #define Versao GetEnv("LITOFANIA_VERSAO")
 #if Versao == ""
-  #define Versao "0.1.0"
+  #define Versao "0.1.1"
 #endif
 
 [Setup]
@@ -25,6 +25,8 @@ SolidCompression=yes
 WizardStyle=modern
 ChangesAssociations=yes
 UninstallDisplayIcon={app}\LitofaniaSenembi.exe
+CloseApplications=force
+RestartApplications=no
 
 [Languages]
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
@@ -48,3 +50,5 @@ Root: HKA; Subkey: "Software\Classes\LitofaniaSenembi.Projeto\shell\open\command
 
 [Run]
 Filename: "{app}\LitofaniaSenembi.exe"; Description: "Abrir o Litofania Senembi"; Flags: nowait postinstall skipifsilent
+; atualização automática (instalador rodado com /SILENT pelo programa): reabre o programa no fim
+Filename: "{app}\LitofaniaSenembi.exe"; Flags: nowait skipifnotsilent

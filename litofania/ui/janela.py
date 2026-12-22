@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import threading
 
 import numpy as np
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, Signal
@@ -12,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
                                QWidget)
 
 from .. import NOME_APP, __version__
+from .. import atualizador
 from ..nucleo import projeto as projeto_mod
 from ..nucleo.exportar import ErroExportacao, arquivos_saida, exportar, nome_seguro, pecas_fixas
 from ..nucleo.imagem import (FORMATOS_ACEITOS, ErroImagem, Recorte, abrir_bytes, ajustar_recorte,
@@ -42,6 +44,14 @@ class TrabalhoExportar(QObject):
             self.falhou.emit(str(exc))
         except Exception as exc:  # noqa: BLE001
             self.falhou.emit(f"Erro inesperado: {exc!r}")
+
+
+class SinaisAtualizacao(QObject):
+    encontrada = Signal(object, bool)      # NovaVersao | None, manual
+    erro = Signal(str, bool)
+    baixou = Signal(str)
+    progresso = Signal(int)
+    falhou_download = Signal(str)
 
 
 def _spin(minimo, maximo, passo, casas, sufixo):
@@ -78,6 +88,17 @@ class JanelaPrincipal(QMainWindow):
         self._ler_parametros_na_tela()
         self._atualizar_estado()
 
+        self._sinais = SinaisAtualizacao()
+        self._sinais.encontrada.connect(self._atualizacao_encontrada)
+        self._sinais.erro.connect(self._atualizacao_erro)
+        self._sinais.baixou.connect(self._atualizacao_baixada)
+        self._sinais.progresso.connect(lambda v: self._dlg_atual.setValue(v) if self._dlg_atual else None)
+        self._sinais.falhou_download.connect(self._atualizacao_falhou)
+        self._dlg_atual = None
+        self._cancelar_download = False
+        if self.a_auto.isChecked():
+            QTimer.singleShot(1500, lambda: self.verificar_atualizacao(manual=False))
+
     # ------------------------------------------------------------ montagem
     def _montar_acoes(self):
         tb = QToolBar("Arquivo")
@@ -97,6 +118,10 @@ class JanelaPrincipal(QMainWindow):
         tb.addSeparator()
         self.a_exportar = acao("Exportar", "Ctrl+E", self.exportar_dialogo)
         tb.addSeparator()
+        acao("Atualizações", None, lambda: self.verificar_atualizacao(manual=True))
+        self.a_auto = QAction("Procurar atualizações ao abrir", self, checkable=True)
+        self.a_auto.setChecked(self.config.value("verificar_atualizacoes", True, type=bool))
+        self.a_auto.toggled.connect(lambda v: self.config.setValue("verificar_atualizacoes", v))
         acao("Sobre", None, self.sobre)
 
     def _montar_tela(self):
@@ -490,6 +515,81 @@ class JanelaPrincipal(QMainWindow):
             return
         QMessageBox.critical(self, "Não exportado", msg)
 
+    # ------------------------------------------------------------ atualização
+    def verificar_atualizacao(self, manual: bool):
+        def tarefa():
+            try:
+                self._sinais.encontrada.emit(atualizador.verificar(), manual)
+            except Exception as exc:  # noqa: BLE001  (sem internet, GitHub fora etc.)
+                self._sinais.erro.emit(str(exc), manual)
+        threading.Thread(target=tarefa, daemon=True).start()
+
+    def _atualizacao_erro(self, msg: str, manual: bool):
+        if manual:
+            QMessageBox.warning(self, "Atualizações", f"Não consegui consultar as atualizações.\n\n{msg}")
+
+    def _atualizacao_encontrada(self, nova, manual: bool):
+        if nova is None:
+            if manual:
+                caixa = QMessageBox(self)
+                caixa.setWindowTitle("Atualizações")
+                caixa.setText(f"Você já está na versão mais recente ({__version__}).")
+                auto = QCheckBox("Procurar atualizações ao abrir o programa")
+                auto.setChecked(self.a_auto.isChecked())
+                auto.toggled.connect(self.a_auto.setChecked)
+                caixa.setCheckBox(auto)
+                caixa.exec()
+            return
+        texto = (f"<b>Nova versão disponível: {nova.versao}</b> (você tem a {__version__}).<br><br>"
+                 + (nova.notas.replace("\n", "<br>")[:1500] + "<br><br>" if nova.notas else "")
+                 + ("Baixar e instalar agora? O programa fecha e reabre sozinho. "
+                    "Salve o projeto antes, se precisar." if atualizador.pode_instalar_sozinho()
+                    else f"Baixe o instalador em:<br>{nova.pagina}"))
+        if not atualizador.pode_instalar_sozinho():
+            QMessageBox.information(self, "Atualização", texto)
+            return
+        r = QMessageBox.question(self, "Atualização", texto)
+        if r != QMessageBox.StandardButton.Yes:
+            return
+        self._cancelar_download = False
+        self._dlg_atual = QProgressDialog(f"Baixando a versão {nova.versao}…", "Cancelar", 0, 1000, self)
+        self._dlg_atual.setWindowTitle("Atualização")
+        self._dlg_atual.setWindowModality(Qt.WindowModality.WindowModal)
+        self._dlg_atual.setMinimumDuration(0)
+        self._dlg_atual.setAutoClose(False)
+        self._dlg_atual.setAutoReset(False)
+        self._dlg_atual.canceled.connect(lambda: setattr(self, "_cancelar_download", True))
+
+        def tarefa():
+            try:
+                caminho = atualizador.baixar(nova, lambda f: self._sinais.progresso.emit(int(f * 1000)),
+                                             lambda: self._cancelar_download)
+                self._sinais.baixou.emit(caminho)
+            except InterruptedError:
+                self._sinais.falhou_download.emit("")
+            except Exception as exc:  # noqa: BLE001
+                self._sinais.falhou_download.emit(str(exc))
+        threading.Thread(target=tarefa, daemon=True).start()
+
+    def _atualizacao_falhou(self, msg: str):
+        if self._dlg_atual:
+            self._dlg_atual.close()
+            self._dlg_atual = None
+        if msg:
+            QMessageBox.warning(self, "Atualização", f"O download falhou:\n{msg}")
+
+    def _atualizacao_baixada(self, caminho: str):
+        if self._dlg_atual:
+            self._dlg_atual.close()
+            self._dlg_atual = None
+        try:
+            atualizador.rodar_instalador(caminho)
+        except OSError as exc:
+            QMessageBox.warning(self, "Atualização", f"Não consegui abrir o instalador:\n{exc}")
+            return
+        from PySide6.QtWidgets import QApplication
+        QApplication.quit()
+
     # ------------------------------------------------------------ outros
     def dragEnterEvent(self, ev):
         if ev.mimeData().hasUrls():
@@ -504,6 +604,7 @@ class JanelaPrincipal(QMainWindow):
         QMessageBox.about(self, f"Sobre o {NOME_APP}",
                           f"<b>{NOME_APP} {__version__}</b><br>Senembi T-Labs<br><br>"
                           "Transforma uma foto em litofania (STL) para impressão 3D.<br>"
-                          "Funciona sem internet: as fotos não saem do computador.<br><br>"
+                          "Funciona sem internet: as fotos não saem do computador. A única consulta à "
+                          "internet é a busca de atualizações (só leitura, pode ser desligada).<br><br>"
                           "Bibliotecas: Qt for Python/PySide6 (LGPLv3), NumPy (BSD), OpenCV (Apache 2.0), "
                           "Pillow (MIT-CMU).")

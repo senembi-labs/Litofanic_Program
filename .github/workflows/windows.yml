@@ -4,6 +4,8 @@ on:
   push:
     tags: ["v*"]
     branches: ["main", "claude/**"]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
@@ -34,3 +36,14 @@ jobs:
         with:
           name: LitofaniaSenembi-instalador
           path: dist/*-instalador.exe
+      - name: Publicar release (só em tag vX.Y.Z)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $versao = python -c "import litofania;print(litofania.__version__)"
+          if ("v$versao" -ne "${{ github.ref_name }}") { Write-Error "Tag ${{ github.ref_name }} difere da versao do codigo ($versao)"; exit 1 }
+          $notas = "notas\$versao.md"
+          if (Test-Path $notas) { $args = @('--notes-file', $notas) } else { $args = @('--generate-notes') }
+          gh release create "${{ github.ref_name }}" (Get-ChildItem dist\*-instalador.exe).FullName --title "Litofania Senembi $versao" @args
