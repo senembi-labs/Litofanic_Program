@@ -86,8 +86,8 @@ Nada além dessa consulta sai do computador; sem internet ela falha em silêncio
 no botão **Atualizações**.
 
 Para publicar uma versão: suba `__version__` em `litofania/__init__.py`, escreva `notas/<versão>.md`
-e crie a tag `v<versão>` no commit. O workflow do Windows roda os testes, gera o instalador e publica a
-release com ele; os programas instalados recebem o aviso na próxima abertura.
+e envie (push) para o `main` ou um ramo `claude/…`. O workflow do Windows roda os testes, gera o instalador e,
+se ainda não existir release `v<versão>`, publica a release com ele e cria a tag (autorizado pelo Felipe em 22/12/2026); os programas instalados recebem o aviso na próxima abertura.
 
 ## Licenças
 

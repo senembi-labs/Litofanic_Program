@@ -36,14 +36,18 @@ jobs:
         with:
           name: LitofaniaSenembi-instalador
           path: dist/*-instalador.exe
-      - name: Publicar release (só em tag vX.Y.Z)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publicar release (versão nova do código ou tag vX.Y.Z)
+        if: github.event_name == 'push'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $versao = python -c "import litofania;print(litofania.__version__)"
-          if ("v$versao" -ne "${{ github.ref_name }}") { Write-Error "Tag ${{ github.ref_name }} difere da versao do codigo ($versao)"; exit 1 }
+          $tag = "v$versao"
+          if ("${{ github.ref }}".StartsWith("refs/tags/") -and "${{ github.ref_name }}" -ne $tag) { Write-Error "Tag ${{ github.ref_name }} difere da versao do codigo ($versao)"; exit 1 }
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { Write-Host "Release $tag ja existe: nada a publicar."; exit 0 }
           $notas = "notas\$versao.md"
-          if (Test-Path $notas) { $args = @('--notes-file', $notas) } else { $args = @('--generate-notes') }
-          gh release create "${{ github.ref_name }}" (Get-ChildItem dist\*-instalador.exe).FullName --title "Litofania Senembi $versao" @args
+          if (Test-Path $notas) { $extra = @('--notes-file', $notas) } else { $extra = @('--generate-notes') }
+          gh release create $tag (Get-ChildItem dist\*-instalador.exe).FullName --target "${{ github.sha }}" --title "Litofania Senembi $versao" @extra
+          exit $LASTEXITCODE
