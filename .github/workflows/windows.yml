@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+    branches: ["main", "claude/**"]
 jobs:
   build:
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
