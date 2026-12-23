@@ -39,6 +39,7 @@ class RecorteWidget(QWidget):
         self.tam = (0, 0)
         self.recorte: Recorte | None = None
         self.proporcao = 87 / 146
+        self.fracao_coberta = 0.0   # parte de cima do recorte que a tampa esconde (0..1)
         self._arrasto = None
 
     # ----- dados -----
@@ -108,6 +109,10 @@ class RecorteWidget(QWidget):
             dentro = QPainterPath()
             dentro.addRect(rr)
             p.fillPath(caminho.subtracted(dentro), QColor(0, 0, 0, 150))
+            if self.fracao_coberta > 0:
+                faixa = QRectF(rr.left(), rr.top(), rr.width(), rr.height() * self.fracao_coberta)
+                p.fillRect(faixa, QBrush(QColor(224, 120, 40, 150), Qt.BrushStyle.SolidPattern))
+                p.fillRect(faixa, QBrush(QColor(0, 0, 0, 120), Qt.BrushStyle.BDiagPattern))
             p.setPen(QPen(LIMA, 2))
             p.drawRect(rr)
             p.setPen(QPen(QColor(166, 216, 60, 90), 1, Qt.PenStyle.DashLine))
@@ -193,16 +198,22 @@ class Vista3D(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumSize(240, 200)
-        self.malha: Malha | None = None
+        self.malhas: list[tuple[Malha, QColor]] = []
         self.yaw, self.pitch, self.dist = -25.0, 15.0, 1.0
         self._ult = None
         self._centro = np.zeros(3)
         self._raio = 1.0
 
-    def definir(self, malha: Malha | None):
-        self.malha = malha
-        if malha is not None:
-            lo, hi = malha.V.min(0), malha.V.max(0)
+    def definir(self, malhas):
+        """malhas: Malha, None ou lista de (Malha, QColor)."""
+        if malhas is None:
+            malhas = []
+        elif isinstance(malhas, Malha):
+            malhas = [(malhas, QColor(244, 239, 230))]
+        self.malhas = malhas
+        if malhas:
+            V = np.vstack([m.V for m, _ in malhas])
+            lo, hi = V.min(0), V.max(0)
             self._centro = (lo + hi) / 2
             self._raio = float(np.linalg.norm(hi - lo) / 2) or 1.0
         self.update()
@@ -231,19 +242,24 @@ class Vista3D(QWidget):
         p.setPen(QColor("#9a9a92"))
         p.drawText(QRectF(8, 4, self.width() - 16, 20), Qt.AlignmentFlag.AlignLeft,
                    "Vista de fora (−Y). Arraste para girar, roda para zoom.")
-        if self.malha is None:
+        if not self.malhas:
             return
-        V = self.malha.V - self._centro
-        F = self.malha.F
-        # câmera: começa olhando de -Y para +Y (frente), Z para cima
         a, b = math.radians(self.yaw), math.radians(self.pitch)
         Rz = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
         Rx = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]])
-        P = V @ Rz.T @ Rx.T              # x tela = X, profundidade = Y, y tela = -Z
-        tri = P[F]
+        R = (Rx @ Rz).T
+        tris, cores_idx, paletas = [], [], []
+        for k, (malha, cor) in enumerate(self.malhas):
+            P = (malha.V - self._centro) @ R      # x tela = X, profundidade = Y, y tela = -Z
+            tris.append(P[malha.F])
+            cores_idx.append(np.full(len(malha.F), k))
+            paletas.append([QColor(int(cor.red() * j / 31), int(cor.green() * j / 31), int(cor.blue() * j / 31))
+                            for j in range(32)])
+        tri = np.concatenate(tris)
+        qual = np.concatenate(cores_idx)
         n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
         frente = n[:, 1] < 0             # normal virada para a câmera (que está em -Y)
-        tri, n = tri[frente], n[frente]
+        tri, n, qual = tri[frente], n[frente], qual[frente]
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
         luz = np.array([-0.35, -0.8, 0.5])
         luz /= np.linalg.norm(luz)
@@ -254,10 +270,9 @@ class Vista3D(QWidget):
         xs = cx + tri[:, :, 0] * e
         ys = cy - tri[:, :, 2] * e
         niveis = np.clip((s * 31).astype(int), 0, 31)
-        cores = [QColor(int(244 * k / 31), int(239 * k / 31), int(230 * k / 31)) for k in range(32)]
         p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         p.setPen(Qt.PenStyle.NoPen)
         for i in ordem:
-            p.setBrush(QBrush(cores[niveis[i]]))
+            p.setBrush(QBrush(paletas[qual[i]][niveis[i]]))
             p.drawPolygon(QPolygonF([QPointF(xs[i, 0], ys[i, 0]), QPointF(xs[i, 1], ys[i, 1]),
                                      QPointF(xs[i, 2], ys[i, 2])]))

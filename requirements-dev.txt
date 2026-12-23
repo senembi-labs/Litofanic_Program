@@ -3,6 +3,5 @@ pytest>=8
 pyinstaller>=6.6
 # só para ferramentas/comparar_com_script.py (roda o script original)
 trimesh
-manifold3d
 shapely
 matplotlib

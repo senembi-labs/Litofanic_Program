@@ -13,7 +13,7 @@ import pytest
 from PIL import Image, ImageOps
 
 from litofania.nucleo import projeto
-from litofania.nucleo.exportar import ErroExportacao, exportar, pecas_fixas
+from litofania.nucleo.exportar import ErroExportacao, exportar
 from litofania.nucleo.imagem import abrir_arquivo, abrir_bytes, mapa_espessura, previa_luz_bgr, recorte_maximo
 from litofania.nucleo.malha import gerar_malha, ler_stl_binario, verificar
 from litofania.nucleo.parametros import CURVA, PLANA, Parametros
@@ -76,11 +76,12 @@ def test_aceite_bate_com_info_do_script(exportado):
     assert res.info["medidas"]["raio_externo_mm"] == esp["raio_externo_mm"]
 
 
-def test_aceite_copia_base_e_painel(exportado):
+def test_aceite_gera_suporte_sob_medida(exportado):
     res, _ = exportado
     nomes = sorted(os.path.basename(a) for a in res.arquivos)
-    assert nomes == ["base_led_meia_lua.stl", "info_teste.json", "litofania_teste.stl",
-                     "painel_refletor.stl", "previa_luz_teste.png"]
+    assert nomes == ["base_teste.stl", "info_teste.json", "litofania_teste.stl",
+                     "previa_luz_teste.png", "refletor_teste.stl", "tampa_teste.stl"]
+    assert "pecas_fixas" not in res.info and res.info["suporte"]["gravado"]
 
 
 def test_stl_normais_para_fora(exportado):
@@ -242,17 +243,6 @@ def test_cancelar_nao_deixa_arquivo(tmp_path):
     with pytest.raises(InterruptedError):
         exportar(_meio_a_meio(), recorte_maximo(730, 435, p.proporcao), p, str(tmp_path), "x", cancelado=cancelado)
     assert not [f for f in os.listdir(tmp_path) if f.endswith((".stl", ".parcial"))]
-
-
-# ---------------- base e painel ----------------
-def test_pecas_fixas_regras():
-    assert pecas_fixas(Parametros()).copiar_base
-    pf = pecas_fixas(Parametros(altura=120))
-    assert pf.copiar_base and pf.copiar_painel and "100 mm" in pf.avisos[0]
-    for mud in (dict(largura=160), dict(abertura_graus=110), dict(t_moldura=4.5), dict(faixa_inferior=10)):
-        pf = pecas_fixas(Parametros(**mud))
-        assert not pf.copiar_base and not pf.copiar_painel and pf.avisos
-    assert not pecas_fixas(Parametros(formato=PLANA)).copiar_base
 
 
 # ---------------- projeto ----------------

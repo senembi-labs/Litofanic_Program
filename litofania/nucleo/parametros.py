@@ -26,6 +26,20 @@ class Parametros:
     brilho: float = 0.0             # -1 .. 1
     contraste: float = 1.0          # 0.1 .. 3
     gama: float = 1.0               # 0.2 .. 5
+    # ----- suporte da luminária curva (0.2.0); projetos 0.1.x abrem com estes padrões -----
+    sup_base: bool = True
+    sup_refletor: bool = True
+    sup_tampa: bool = True
+    sup_led: float = 20.0           # diâmetro da placa do LED, mm
+    sup_folga: float = 0.15         # folga dos encaixes, por lado, mm
+    sup_altura_base: float = 22.0
+    sup_encaixe_base: float = 8.0   # quanto da litofania entra na base
+    sup_encaixe_tampa: float = 4.0  # quanto da litofania entra na tampa
+    sup_janela: float = 0.8         # espessura da janela da tampa
+    sup_parede: float = 3.0         # parede externa
+    sup_esp_refletor: float = 3.0
+    sup_cabo_larg: float = 12.0
+    sup_cabo_alt: float = 6.0
 
     # ----- grandezas derivadas -----
     @property

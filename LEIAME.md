@@ -1,4 +1,4 @@
-# Litofania Senembi — programa de Windows (versão 0.1.1)
+# Litofania Senembi — programa de Windows (versão 0.2.0)
 
 Transforma uma foto em litofania pronta para imprimir (STL binário, mm). Funciona sem internet:
 as fotos dos clientes não saem do computador.
@@ -35,12 +35,21 @@ as fotos dos clientes não saem do computador.
 ### Pasta exportada
 
 - `litofania_<nome>.stl`
-- `base_led_meia_lua.stl` e `painel_refletor.stl` (só na luminária curva com encaixe padrão)
+- `base_<nome>.stl`, `refletor_<nome>.stl` e `tampa_<nome>.stl` (luminária curva, conforme as caixas marcadas)
 - `previa_luz_<nome>.png`
 - `info_<nome>.json` (medidas, volume, recorte, parâmetros, verificação, avisos)
 
-Se o comprimento, a abertura, a espessura da moldura ou a faixa inferior mudarem, base e painel não são
-copiados (a peça pode não encaixar). Se só a altura mudar, são copiados com aviso de que o painel tem 100 mm.
+### Suporte sob medida (desde 0.2.0)
+
+Na Luminária curva, o grupo **Suporte** calcula base (oca, LED, rasgos, saída do cabo), refletor e tampa
+(meia-lua com janela fina) a partir das medidas da litofania. Peças em posição de impressão, sem suporte:
+base em pé, refletor deitado, tampa com a janela na mesa (para montar, girar 180° em torno de Y).
+Antes de gravar: cada peça fechada e com um corpo só, nenhuma invade outra na montagem (< 0,5 mm³).
+O suporte é recusado, com o motivo, quando o LED não cabe, o encaixe da base passa a faixa inferior, a base
+é baixa demais para o cabo ou a abertura sai de 60° a 180°; a litofania é exportada mesmo assim.
+Avisos: faixa do topo da imagem coberta pela tampa (sombreada na prévia e no recorte) e risco de tombar
+(ângulo < 10°, estimativa pelo centro de massa com o mesmo material em todas as peças).
+Código: `litofania/nucleo/suporte.py`.
 
 ## Geometria
 
@@ -56,7 +65,8 @@ litofania/nucleo/   cálculo, sem interface (testável sozinho)
   parametros.py     medidas, valores padrão, validação, dimensões esperadas
   imagem.py         leitura da foto (EXIF, alfa, acentos), recorte, ajustes, mapa de espessura, prévia de luz
   malha.py          malha fechada (curva e plana), STL binário, verificação, malha reduzida da prévia
-  exportar.py       pasta de saída, base/painel, info.json
+  suporte.py        base, refletor e tampa sob medida, limites, interferência, tombamento
+  exportar.py       pasta de saída, info.json
   projeto.py        arquivo .litofania (ZIP com projeto.json + foto)
 litofania/ui/       interface PySide6
 testes/             testes automáticos (pytest) + imagem de teste e resultado esperado

@@ -1,12 +1,10 @@
-"""Exportação: pasta com litofania, base/painel (quando se aplicam), prévia e info."""
+"""Exportação: pasta com a litofania, o suporte sob medida (base, refletor, tampa), a prévia e o info."""
 from __future__ import annotations
 
 import datetime as _dt
 import json
 import os
 import re
-import shutil
-import sys
 import unicodedata
 from dataclasses import dataclass, field
 
@@ -14,49 +12,12 @@ import cv2
 import numpy as np
 
 from .. import __version__
+from . import suporte as sup
 from .imagem import MapaEspessura, Recorte, mapa_espessura, previa_luz_bgr
 from .malha import gerar_malha, gravar_stl, verificar
-from .parametros import CURVA, PADRAO, Parametros
+from .parametros import CURVA, Parametros
 
-
-def pasta_recursos() -> str:
-    base = getattr(sys, "_MEIPASS", None)  # PyInstaller
-    if base:
-        return os.path.join(base, "litofania", "recursos")
-    return os.path.join(os.path.dirname(os.path.dirname(__file__)), "recursos")
-
-
-ARQ_BASE = "base_led_meia_lua.stl"
-ARQ_PAINEL = "painel_refletor.stl"
-
-
-@dataclass
-class PecasFixas:
-    copiar_base: bool
-    copiar_painel: bool
-    avisos: list[str] = field(default_factory=list)
-
-
-def pecas_fixas(p: Parametros) -> PecasFixas:
-    """Decide se a base e o painel fixos servem para as medidas atuais."""
-    if p.formato != CURVA:
-        return PecasFixas(False, False, [])
-    def dif(a, b):
-        return abs(a - b) > 1e-6
-    mudou_encaixe = [nome for nome, a, b in (
-        ("comprimento", p.largura, PADRAO.largura),
-        ("abertura", p.abertura_graus, PADRAO.abertura_graus),
-        ("espessura da moldura", p.t_moldura, PADRAO.t_moldura),
-        ("faixa inferior", p.faixa_inferior, PADRAO.faixa_inferior),
-    ) if dif(a, b)]
-    if mudou_encaixe:
-        return PecasFixas(False, False, [
-            "Base e painel NÃO foram copiados: com " + ", ".join(mudou_encaixe)
-            + " diferente do padrão, a litofania pode não encaixar na base fixa."])
-    if dif(p.altura, PADRAO.altura):
-        return PecasFixas(True, True, [
-            f"A altura mudou para {p.altura:g} mm: a base encaixa, mas o painel refletor continua com 100 mm."])
-    return PecasFixas(True, True, [])
+PECAS_SUPORTE = ("base", "refletor", "tampa")
 
 
 def nome_seguro(nome: str) -> str:
@@ -67,14 +28,17 @@ def nome_seguro(nome: str) -> str:
     return nome[:80] or "foto"
 
 
+def pecas_marcadas(p: Parametros) -> list[str]:
+    if p.formato != CURVA or sup.motivo_desativado(p):
+        return []
+    return [n for n in PECAS_SUPORTE if getattr(p, f"sup_{n}")]
+
+
 def arquivos_saida(nome: str, p: Parametros) -> list[str]:
     n = nome_seguro(nome)
     arqs = [f"litofania_{n}.stl", f"previa_luz_{n}.png", f"info_{n}.json"]
-    pf = pecas_fixas(p)
-    if pf.copiar_base:
-        arqs.append(ARQ_BASE)
-    if pf.copiar_painel:
-        arqs.append(ARQ_PAINEL)
+    if not sup.erros_suporte(p):
+        arqs += [f"{peca}_{n}.stl" for peca in pecas_marcadas(p)]
     return arqs
 
 
@@ -96,60 +60,95 @@ class Resultado:
     arquivos: list[str]
     info: dict
     avisos: list[str]
+    suporte_gravado: bool = False
+    problemas_suporte: list[str] = field(default_factory=list)
 
 
-def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nome: str,
-             foto_origem: str = "", progresso=lambda f, msg: None, cancelado=lambda: False) -> Resultado:
-    """Gera, verifica e grava. Se a verificação falhar, nada é gravado."""
-    erros = p.erros()
-    if erros:
-        raise ErroExportacao("Medidas inválidas:\n- " + "\n- ".join(erros))
-    n = nome_seguro(nome)
-    progresso(0.02, "Calculando o mapa de espessura…")
-    mapa: MapaEspessura = mapa_espessura(cinza, recorte, p)
-    if cancelado():
-        raise InterruptedError
-    progresso(0.10, "Montando a malha…")
-    malha = gerar_malha(mapa.T, p, cancelado)
-    if cancelado():
-        raise InterruptedError
-    progresso(0.25, "Conferindo a malha…")
-    ver = verificar(malha, p)
-    if cancelado():
-        raise InterruptedError
-    if not ver.ok:
-        raise ErroExportacao("A peça não passou na verificação e não foi gravada:\n- " + "\n- ".join(ver.problemas))
-
-    os.makedirs(pasta, exist_ok=True)
-    pf = pecas_fixas(p)
-    caminho_stl = os.path.join(pasta, f"litofania_{n}.stl")
-    tmp = caminho_stl + ".parcial"
-    progresso(0.35, "Gravando o STL…")
-    def cb(f):
-        if cancelado():
-            raise InterruptedError
-        progresso(0.35 + 0.55 * f, "Gravando o STL…")
-
+def _gravar_atomico(malha, caminho, nome, cb):
+    tmp = caminho + ".parcial"
     try:
-        gravar_stl(malha, tmp, n, cb)
-        os.replace(tmp, caminho_stl)
+        gravar_stl(malha, tmp, nome, cb)
+        os.replace(tmp, caminho)
     except BaseException:
         if os.path.exists(tmp):
             os.remove(tmp)
         raise
+
+
+def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nome: str,
+             foto_origem: str = "", progresso=lambda f, msg: None, cancelado=lambda: False) -> Resultado:
+    """Gera, verifica e grava. Litofania reprovada: nada é gravado.
+    Suporte reprovado ou impossível: a litofania é gravada e o suporte não, com o motivo."""
+    erros = p.erros()
+    if erros:
+        raise ErroExportacao("Medidas inválidas:\n- " + "\n- ".join(erros))
+
+    def checar():
+        if cancelado():
+            raise InterruptedError
+
+    n = nome_seguro(nome)
+    progresso(0.02, "Calculando o mapa de espessura…")
+    mapa: MapaEspessura = mapa_espessura(cinza, recorte, p)
+    checar()
+    progresso(0.08, "Montando a malha…")
+    malha = gerar_malha(mapa.T, p, cancelado)
+    checar()
+    progresso(0.18, "Conferindo a malha…")
+    ver = verificar(malha, p)
+    checar()
+    if not ver.ok:
+        raise ErroExportacao("A peça não passou na verificação e não foi gravada:\n- " + "\n- ".join(ver.problemas))
+
+    # ---------- suporte (calculado antes de gravar, para não gravar nada pela metade) ----------
+    marcadas = pecas_marcadas(p)
+    problemas_sup: list[str] = []
+    ver_sup = None
+    pecas = None
+    if p.formato == CURVA and sup.motivo_desativado(p):
+        problemas_sup.append(sup.motivo_desativado(p))
+    elif marcadas:
+        problemas_sup = sup.erros_suporte(p)
+        if not problemas_sup:
+            progresso(0.24, "Calculando base, refletor e tampa…")
+            pecas = sup.gerar_pecas(p)
+            checar()
+            progresso(0.30, "Conferindo o suporte…")
+            ver_sup = sup.verificar_suporte(p, pecas, malha)
+            problemas_sup = list(ver_sup.problemas)
+            checar()
+
+    os.makedirs(pasta, exist_ok=True)
+    caminho_stl = os.path.join(pasta, f"litofania_{n}.stl")
+    progresso(0.35, "Gravando a litofania…")
+
+    def cb_lito(f):
+        checar()
+        progresso(0.35 + 0.45 * f, "Gravando a litofania…")
+    _gravar_atomico(malha, caminho_stl, n, cb_lito)
     arquivos = [caminho_stl]
-    progresso(0.92, "Gravando a prévia e as peças fixas…")
+
+    gravou_sup = False
+    if pecas is not None and not problemas_sup:
+        for i, nome_peca in enumerate(marcadas):
+            checar()
+            progresso(0.82 + 0.03 * i, f"Gravando {nome_peca}…")
+            caminho = os.path.join(pasta, f"{nome_peca}_{n}.stl")
+            _gravar_atomico(sup.malha_de(getattr(pecas, nome_peca)), caminho, f"{nome_peca} {n}", None)
+            arquivos.append(caminho)
+        gravou_sup = True
+
+    progresso(0.92, "Gravando a prévia…")
     caminho_prev = os.path.join(pasta, f"previa_luz_{n}.png")
     gravar_png(caminho_prev, previa_luz_bgr(mapa.T, p))
     arquivos.append(caminho_prev)
-    rec = pasta_recursos()
-    for copiar, arq in ((pf.copiar_base, ARQ_BASE), (pf.copiar_painel, ARQ_PAINEL)):
-        if copiar:
-            destino = os.path.join(pasta, arq)
-            shutil.copyfile(os.path.join(rec, arq), destino)
-            arquivos.append(destino)
 
-    avisos = list(mapa.avisos) + list(pf.avisos)
+    avisos = list(mapa.avisos)
+    if problemas_sup:
+        avisos.append("O suporte NÃO foi gravado:\n  - " + "\n  - ".join(problemas_sup))
+    if ver_sup is not None:
+        avisos += ver_sup.avisos
+
     info = {
         "programa": f"Litofania Senembi {__version__}",
         "gerado_em": _dt.datetime.now().isoformat(timespec="seconds"),
@@ -169,13 +168,27 @@ def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nom
         "foto_px": [int(cinza.shape[1]), int(cinza.shape[0])],
         "percentis_1_99": [round(v, 2) for v in mapa.percentis],
         "verificacao": ver.para_dict(),
-        "pecas_fixas": {"base": pf.copiar_base, "painel": pf.copiar_painel},
         "avisos": avisos,
         "simulacao_luz": f"exp(-k·(T - T_min)), k = {p.k_luz:g}/mm (estimativa, não medida)",
     }
+    if p.formato == CURVA:
+        c = sup.cotas(p)
+        info["suporte"] = {
+            "pecas_pedidas": marcadas,
+            "gravado": gravou_sup,
+            "parametros": {k: v for k, v in p.para_dict().items() if k.startswith("sup_")},
+            "altura_montada_mm": round(c.altura_total, 2),
+            "faixa_da_imagem_coberta_pela_tampa_mm": round(sup.faixa_coberta_pela_tampa(p), 2),
+            "cotas_mm": {k: round(getattr(c, k), 3) for k in ("r_ext", "r_int", "r_cav", "y_ref", "x_ref",
+                                                             "y_fundo", "y_cav", "prof", "z_lito")},
+            "verificacao": ver_sup.para_dict() if ver_sup else None,
+            "problemas": problemas_sup,
+            "posicao_de_impressao": "base em pé; refletor deitado; tampa com a janela na mesa "
+                                    "(para montar, girar a tampa 180° em torno de Y)",
+        }
     caminho_info = os.path.join(pasta, f"info_{n}.json")
     with open(caminho_info, "w", encoding="utf-8") as f:
         json.dump(info, f, indent=2, ensure_ascii=False)
     arquivos.append(caminho_info)
     progresso(1.0, "Pronto.")
-    return Resultado(pasta, arquivos, info, avisos)
+    return Resultado(pasta, arquivos, info, avisos, gravou_sup, problemas_sup)

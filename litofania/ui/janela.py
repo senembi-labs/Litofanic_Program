@@ -6,16 +6,17 @@ import threading
 
 import numpy as np
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QColor, QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
                                QHBoxLayout, QInputDialog, QLabel, QMainWindow, QMessageBox, QProgressDialog,
-                               QPushButton, QScrollArea, QSlider, QSplitter, QTabWidget, QToolBar, QVBoxLayout,
-                               QWidget)
+                               QPushButton, QScrollArea, QSlider, QSplitter, QTabWidget, QToolBar, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from .. import NOME_APP, __version__
 from .. import atualizador
 from ..nucleo import projeto as projeto_mod
-from ..nucleo.exportar import ErroExportacao, arquivos_saida, exportar, nome_seguro, pecas_fixas
+from ..nucleo import suporte as sup
+from ..nucleo.exportar import ErroExportacao, arquivos_saida, exportar, nome_seguro, pecas_marcadas
 from ..nucleo.imagem import (FORMATOS_ACEITOS, ErroImagem, Recorte, abrir_bytes, ajustar_recorte,
                              aplicar_ajustes, mapa_espessura, previa_luz_bgr, recorte_maximo)
 from ..nucleo.malha import malha_reduzida
@@ -154,8 +155,19 @@ class JanelaPrincipal(QMainWindow):
         self.abas = QTabWidget()
         self.previa_luz = ImagemWidget("A prévia aparece depois de abrir a foto.")
         self.vista3d = Vista3D()
+        aba3d = QWidget()
+        l3 = QVBoxLayout(aba3d)
+        l3.setContentsMargins(0, 0, 0, 0)
+        self.modo3d = QComboBox()
+        self.modo3d.addItem("Conjunto montado", "montado")
+        self.modo3d.addItem("Só a litofania", "lito")
+        self.modo3d.addItem("Vista explodida", "explodido")
+        self.modo3d.currentIndexChanged.connect(lambda _: self._agendar())
+        l3.addWidget(self.modo3d)
+        l3.addWidget(self.vista3d, 1)
+        self.aba3d = aba3d
         self.abas.addTab(self.previa_luz, "Luz acesa (simulação)")
-        self.abas.addTab(self.vista3d, "3D")
+        self.abas.addTab(aba3d, "3D")
         self.abas.currentChanged.connect(lambda _: self._agendar())
         divisor.addWidget(self.abas)
 
@@ -217,6 +229,57 @@ class JanelaPrincipal(QMainWindow):
         f2.addRow(b2)
         ld.addWidget(g2)
 
+        # ---- suporte (luminária curva) ----
+        self.g_sup = QGroupBox("Suporte (base, refletor e tampa sob medida)")
+        lsup = QVBoxLayout(self.g_sup)
+        linha_c = QHBoxLayout()
+        self.c_base = QCheckBox("Base")
+        self.c_refl = QCheckBox("Refletor")
+        self.c_tampa = QCheckBox("Tampa")
+        for c in (self.c_base, self.c_refl, self.c_tampa):
+            linha_c.addWidget(c)
+        lsup.addLayout(linha_c)
+        self.l_sup_motivo = QLabel("")
+        self.l_sup_motivo.setWordWrap(True)
+        self.l_sup_motivo.setStyleSheet("color:#e0a040")
+        lsup.addWidget(self.l_sup_motivo)
+        fs = QFormLayout()
+        self.s_led = _spin(3, 100, 1, 1, " mm")
+        self.s_folga = _spin(0, 1, 0.05, 2, " mm")
+        self.s_enc_tampa = _spin(0.5, 30, 0.5, 2, " mm")
+        fs.addRow("Diâmetro da placa do LED", self.s_led)
+        fs.addRow("Folga dos encaixes, por lado", self.s_folga)
+        fs.addRow("Encaixe da tampa", self.s_enc_tampa)
+        lsup.addLayout(fs)
+        self.b_avancado = QToolButton()
+        self.b_avancado.setText("▸ Avançado")
+        self.b_avancado.setCheckable(True)
+        self.b_avancado.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.b_avancado.setStyleSheet("QToolButton{border:none}")
+        lsup.addWidget(self.b_avancado)
+        self.w_avancado = QWidget()
+        fa = QFormLayout(self.w_avancado)
+        fa.setContentsMargins(0, 0, 0, 0)
+        self.s_alt_base = _spin(5, 100, 0.5, 2, " mm")
+        self.s_enc_base = _spin(0.5, 50, 0.5, 2, " mm")
+        self.s_janela = _spin(0.2, 3.6, 0.1, 2, " mm")
+        self.s_parede = _spin(0.5, 20, 0.5, 2, " mm")
+        self.s_esp_refl = _spin(0.5, 20, 0.5, 2, " mm")
+        self.s_cabo_l = _spin(1, 60, 0.5, 2, " mm")
+        self.s_cabo_a = _spin(1, 40, 0.5, 2, " mm")
+        fa.addRow("Altura da base", self.s_alt_base)
+        fa.addRow("Encaixe da litofania na base", self.s_enc_base)
+        fa.addRow("Janela da tampa", self.s_janela)
+        fa.addRow("Parede externa", self.s_parede)
+        fa.addRow("Espessura do refletor", self.s_esp_refl)
+        fa.addRow("Saída do cabo, largura", self.s_cabo_l)
+        fa.addRow("Saída do cabo, altura", self.s_cabo_a)
+        self.w_avancado.setVisible(False)
+        self.b_avancado.toggled.connect(lambda v: (self.w_avancado.setVisible(v),
+                                                   self.b_avancado.setText(("▾" if v else "▸") + " Avançado")))
+        lsup.addWidget(self.w_avancado)
+        ld.addWidget(self.g_sup)
+
         self.estado = QLabel("")
         self.estado.setWordWrap(True)
         self.estado.setTextFormat(Qt.TextFormat.RichText)
@@ -237,12 +300,19 @@ class JanelaPrincipal(QMainWindow):
 
         for s in (self.s_largura, self.s_altura, self.s_abertura, self.s_tmin, self.s_tmax, self.s_tmold,
                   self.s_borda, self.s_faixa, self.s_mold_inf, self.s_passo, self.s_brilho, self.s_contraste,
-                  self.s_gama, self.s_k):
+                  self.s_gama, self.s_k, *self._spins_suporte().values()):
             s.valueChanged.connect(self._mudou_parametro)
-        self.c_faixa.toggled.connect(self._mudou_parametro)
+        for c in (self.c_faixa, self.c_base, self.c_refl, self.c_tampa):
+            c.toggled.connect(self._mudou_parametro)
         self.setAcceptDrops(True)
 
     # ------------------------------------------------------------ parâmetros <-> tela
+    def _spins_suporte(self) -> dict:
+        return {"sup_led": self.s_led, "sup_folga": self.s_folga, "sup_encaixe_tampa": self.s_enc_tampa,
+                "sup_altura_base": self.s_alt_base, "sup_encaixe_base": self.s_enc_base,
+                "sup_janela": self.s_janela, "sup_parede": self.s_parede, "sup_esp_refletor": self.s_esp_refl,
+                "sup_cabo_larg": self.s_cabo_l, "sup_cabo_alt": self.s_cabo_a}
+
     def _ler_parametros_na_tela(self):
         self._carregando = True
         p = self.p
@@ -255,6 +325,11 @@ class JanelaPrincipal(QMainWindow):
                      (self.s_k, p.k_luz)):
             s.setValue(v)
         self.c_faixa.setChecked(p.usar_faixa)
+        for k, sp in self._spins_suporte().items():
+            sp.setValue(getattr(p, k))
+        self.c_base.setChecked(p.sup_base)
+        self.c_refl.setChecked(p.sup_refletor)
+        self.c_tampa.setChecked(p.sup_tampa)
         self._carregando = False
         self._ajustar_visibilidade()
 
@@ -265,7 +340,9 @@ class JanelaPrincipal(QMainWindow):
             t_moldura=self.s_tmold.value(), borda=self.s_borda.value(), usar_faixa=self.c_faixa.isChecked(),
             faixa_inferior=self.s_faixa.value(), moldura_inferior=self.s_mold_inf.value(),
             passo=self.s_passo.value(), k_luz=self.s_k.value(), brilho=self.s_brilho.value(),
-            contraste=self.s_contraste.value(), gama=self.s_gama.value())
+            contraste=self.s_contraste.value(), gama=self.s_gama.value(),
+            sup_base=self.c_base.isChecked(), sup_refletor=self.c_refl.isChecked(), sup_tampa=self.c_tampa.isChecked(),
+            **{k: sp.value() for k, sp in self._spins_suporte().items()})
 
     def _ajustar_visibilidade(self):
         curva = self.formato.currentData() == CURVA
@@ -275,6 +352,14 @@ class JanelaPrincipal(QMainWindow):
         faixa = curva or self.c_faixa.isChecked()
         self.s_faixa.setEnabled(faixa)
         self.s_mold_inf.setEnabled(faixa)
+        self.g_sup.setVisible(curva)
+        motivo = sup.motivo_desativado(self._parametros_da_tela()) if curva else ""
+        self.l_sup_motivo.setText(motivo)
+        self.l_sup_motivo.setVisible(bool(motivo))
+        for w in self.g_sup.findChildren(QWidget):
+            if w is not self.l_sup_motivo:
+                w.setEnabled(not motivo)
+        self.modo3d.setEnabled(curva)
 
     def _mudou_formato(self):
         if not self._carregando:
@@ -365,11 +450,66 @@ class JanelaPrincipal(QMainWindow):
             return
         mapa = mapa_espessura(self.cinza, self.recorte_w.recorte, self.p)
         self._avisos_mapa = mapa.avisos
-        self.previa_luz.definir(qimage_bgr(previa_luz_bgr(mapa.T, self.p)),
-                                "Simulação: exp(−k·(T − Tmín)), k estimado, não medido no seu filamento")
-        if self.abas.currentWidget() is self.vista3d:
-            self.vista3d.definir(malha_reduzida(mapa.T, self.p, 100))
+        self._calcular_suporte_previa()
+        prev = previa_luz_bgr(mapa.T, self.p)
+        legenda = "Simulação: exp(−k·(T − Tmín)), k estimado, não medido no seu filamento"
+        cob = self._tampa_cobre()
+        if cob > 0:
+            # faixa do topo escondida dentro da tampa (só na tela; o PNG exportado não leva)
+            linhas = int(round(self.p.sup_encaixe_tampa / self.p.passo))
+            prev = prev.copy()
+            topo = prev[:linhas].astype(np.float32)
+            laranja = np.array([40, 120, 224], np.float32)
+            prev[:linhas] = (topo * 0.45 + laranja * 0.55).astype(np.uint8)
+            prev[:linhas, ::12] = (prev[:linhas, ::12] * 0.5).astype(np.uint8)
+            legenda += f"\nFaixa laranja: {cob:.1f} mm do topo da imagem ficam dentro da tampa"
+        self.previa_luz.definir(qimage_bgr(prev), legenda)
+        if self.abas.currentWidget() is self.aba3d:
+            self.vista3d.definir(self._cena_3d(mapa.T))
         self._atualizar_estado()
+
+    def _tampa_cobre(self) -> float:
+        p = self.p
+        if p.formato != CURVA or not p.sup_tampa or sup.motivo_desativado(p) or sup.erros_suporte(p):
+            return 0.0
+        return sup.faixa_coberta_pela_tampa(p)
+
+    def _calcular_suporte_previa(self):
+        """Peças leves para a tela + medidas e avisos (mesmas fórmulas da exportação)."""
+        p = self.p
+        self._sup_prev = None
+        self._sup_ver = None
+        if p.formato != CURVA or p.erros() or sup.motivo_desativado(p) or sup.erros_suporte(p):
+            return
+        try:
+            self._sup_prev = sup.gerar_pecas(p, sup.SEG_CIRCULO_PREVIA, todas=True)
+            if pecas_marcadas(p):
+                q = Parametros(**p.para_dict())
+                pecas = sup.gerar_pecas(q, sup.SEG_CIRCULO_PREVIA)
+                self._sup_ver = sup.verificar_suporte(q, pecas)
+        except Exception:  # noqa: BLE001
+            self._sup_prev = None
+
+    def _cena_3d(self, T):
+        p = self.p
+        lito = malha_reduzida(T, p, 100)
+        modo = self.modo3d.currentData() if p.formato == CURVA else "lito"
+        pc = self._sup_prev
+        if modo == "lito" or pc is None:
+            return lito
+        c = pc.cotas
+        expl = modo == "explodido"
+        cena = [(type(lito)(lito.V + [0, 0, c.z_lito + (12 if expl else 0)], lito.F), QColor(244, 239, 230))]
+        for nome, peca, cor, desl in (("base", pc.base_montada, QColor(176, 130, 96), (0, 0, -20)),
+                                      ("refletor", pc.refletor_montado, QColor(205, 205, 205), (0, 45, 12)),
+                                      ("tampa", pc.tampa_montada, QColor(176, 130, 96), (0, 0, 45))):
+            if peca is None or not getattr(p, f"sup_{nome}"):
+                continue
+            m = sup.malha_de(peca)
+            if expl:
+                m = type(m)(m.V + np.array(desl, float), m.F)
+            cena.append((m, cor))
+        return cena
 
     def _atualizar_estado(self):
         p = self.p
@@ -392,16 +532,48 @@ class JanelaPrincipal(QMainWindow):
                 cor = "#e0a040" if (r.w < pw * 0.98 or r.h < ph * 0.98) else "#9fc85a"
                 linhas.append(f"<span style='color:{cor}'>Recorte: {r.w:.0f} × {r.h:.0f} px "
                               f"(ideal ≥ {pw} × {ph})</span>")
-            for a in pecas_fixas(p).avisos:
-                linhas.append(f"<span style='color:#e0a040'>⚠ {a}</span>")
+            linhas += self._linhas_suporte()
             for a in getattr(self, "_avisos_mapa", []):
                 if not a.startswith("O recorte tem"):
                     linhas.append(f"<span style='color:#e0a040'>⚠ {a}</span>")
         self.estado.setText("<br>".join(linhas))
+        cob = self._tampa_cobre() if not erros else 0.0
+        self.recorte_w.fracao_coberta = cob / p.area_util[1] if cob > 0 else 0.0
+        self.recorte_w.update()
         pode = self.cinza is not None and not erros
         self.b_exportar.setEnabled(pode)
         self.a_exportar.setEnabled(pode)
         self.a_salvar.setEnabled(self.cinza is not None)
+
+    def _linhas_suporte(self) -> list[str]:
+        p = self.p
+        if p.formato != CURVA:
+            return []
+        motivo = sup.motivo_desativado(p)
+        if motivo:
+            return [f"<span style='color:#e0a040'>Suporte desativado: {motivo}</span>"]
+        marcadas = pecas_marcadas(p)
+        if not marcadas:
+            return ["Suporte: nenhuma peça marcada."]
+        erros = sup.erros_suporte(p)
+        if erros:
+            return [f"<span style='color:#e0574a'>✖ Suporte não será gerado: {e}</span>" for e in erros] + \
+                ["<span style='color:#9a9a92'>A litofania continua podendo ser exportada.</span>"]
+        linhas = ["<b>Suporte</b>"]
+        pc = getattr(self, "_sup_prev", None)
+        if pc is not None:
+            for nome, peca in (("Base", pc.base), ("Refletor", pc.refletor), ("Tampa", pc.tampa)):
+                if nome.lower() in marcadas and peca is not None:
+                    b = peca.bounding_box()
+                    linhas.append(f"{nome}: {b[3] - b[0]:.2f} × {b[4] - b[1]:.2f} × {b[5] - b[2]:.2f} mm")
+            linhas.append(f"Altura montada: <b>{pc.cotas.altura_total:.1f} mm</b>")
+        ver = getattr(self, "_sup_ver", None)
+        if ver is not None:
+            for prob in ver.problemas:
+                linhas.append(f"<span style='color:#e0574a'>✖ {prob}</span>")
+            for a in ver.avisos:
+                linhas.append(f"<span style='color:#e0a040'>⚠ {a}</span>")
+        return linhas
 
     # ------------------------------------------------------------ projeto
     def salvar_projeto(self):
@@ -504,6 +676,8 @@ class JanelaPrincipal(QMainWindow):
                + "\n".join(os.path.basename(a) for a in res.arquivos)
                + f"\n\nDimensões: {' × '.join(f'{x:.2f}' for x in v['dimensoes_mm'])} mm"
                + f"\nVolume: {v['volume_cm3']:.2f} cm³\nMalha fechada: sim")
+        if res.suporte_gravado:
+            msg += f"\nAltura montada: {res.info['suporte']['altura_montada_mm']:.1f} mm"
         if res.avisos:
             msg += "\n\nAvisos:\n- " + "\n- ".join(res.avisos)
         QMessageBox.information(self, "Exportado", msg)
@@ -607,4 +781,4 @@ class JanelaPrincipal(QMainWindow):
                           "Funciona sem internet: as fotos não saem do computador. A única consulta à "
                           "internet é a busca de atualizações (só leitura, pode ser desligada).<br><br>"
                           "Bibliotecas: Qt for Python/PySide6 (LGPLv3), NumPy (BSD), OpenCV (Apache 2.0), "
-                          "Pillow (MIT-CMU).")
+                          "Pillow (MIT-CMU), manifold3d (Apache 2.0).")

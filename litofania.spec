@@ -5,9 +5,9 @@ block_cipher = None
 a = Analysis(
     ["iniciar.py"],
     pathex=["."],
-    datas=[("litofania/recursos", "litofania/recursos")],
+    datas=[],
     hiddenimports=[],
-    excludes=["tkinter", "matplotlib", "trimesh", "manifold3d", "shapely", "pytest",
+    excludes=["tkinter", "matplotlib", "trimesh", "shapely", "pytest",
               "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtWebEngineCore",
               "PySide6.Qt3DCore", "PySide6.QtMultimedia", "PySide6.QtPdf"],
     noarchive=False,

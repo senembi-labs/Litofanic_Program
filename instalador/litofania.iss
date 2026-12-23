@@ -2,7 +2,7 @@
 ; Gerar: depois do PyInstaller, rodar  "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" instalador\litofania.iss
 #define Versao GetEnv("LITOFANIA_VERSAO")
 #if Versao == ""
-  #define Versao "0.1.1"
+  #define Versao "0.2.0"
 #endif
 
 [Setup]
