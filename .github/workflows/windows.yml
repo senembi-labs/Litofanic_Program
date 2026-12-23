@@ -25,7 +25,7 @@ jobs:
           # um argumento só, com aspas: Start-Process não põe aspas em caminhos com espaço
           $p = Start-Process -Wait -PassThru -NoNewWindow dist\LitofaniaSenembi\LitofaniaSenembi.exe -ArgumentList '--exportar testes\dados\imagem_teste.png "dist\conferência ç"'
           if ($p.ExitCode -ne 0) { exit 1 }
-          if (!(Test-Path 'dist\conferência ç\litofania_imagem_teste.stl')) { exit 1 }
+          foreach ($a in 'litofania','base','refletor','tampa') { if (!(Test-Path "dist\conferência ç\$($a)_imagem_teste.stl")) { Write-Error "faltou $a"; exit 1 } }
       - name: Instalador
         shell: pwsh
         run: |
