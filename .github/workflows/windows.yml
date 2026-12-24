@@ -26,6 +26,20 @@ jobs:
           $p = Start-Process -Wait -PassThru -NoNewWindow dist\LitofaniaSenembi\LitofaniaSenembi.exe -ArgumentList '--exportar testes\dados\imagem_teste.png "dist\conferência ç"'
           if ($p.ExitCode -ne 0) { exit 1 }
           foreach ($a in 'litofania','base','refletor','tampa') { if (!(Test-Path "dist\conferência ç\$($a)_imagem_teste.stl")) { Write-Error "faltou $a"; exit 1 } }
+      - name: Conferencia do servidor MCP (placa de logo pelo .exe)
+        shell: pwsh
+        run: |
+          $req = @(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}',
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+            '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"placa_logo_gerar","arguments":{"caminho":"testes\\dados\\logo\\seu_logo_arte.png","pasta":"dist\\confer\u00eancia \u00e7","nome":"Seu Logo","margem_inferior":9.7}}}'
+          ) -join "`n"
+          $out = $req | & dist\LitofaniaSenembi\LitofaniaSenembi-mcp.exe
+          $out | Write-Host
+          if (-not ($out -match '"isError": false')) { Write-Error "MCP falhou"; exit 1 }
+          foreach ($a in 'placa_Seu_Logo.stl','suporte_Seu_Logo.stl','por_cor\placa_Seu_Logo_cor3.stl','info_Seu_Logo.json') {
+            if (!(Test-Path "dist\conferência ç\Seu_Logo\$a")) { Write-Error "faltou $a"; exit 1 }
+          }
       - name: Instalador
         shell: pwsh
         run: |

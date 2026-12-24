@@ -21,6 +21,8 @@ from ..nucleo.imagem import (FORMATOS_ACEITOS, ErroImagem, Recorte, abrir_bytes,
                              aplicar_ajustes, mapa_espessura, previa_luz_bgr, recorte_maximo)
 from ..nucleo.malha import malha_reduzida
 from ..nucleo.parametros import CURVA, PLANA, Parametros
+from . import aba_placa
+from .aba_placa import AbaPlaca, DialogoSalvarEm
 from .widgets import ImagemWidget, RecorteWidget, Vista3D, qimage_bgr, qimage_rgb
 
 
@@ -53,6 +55,13 @@ class SinaisAtualizacao(QObject):
     baixou = Signal(str)
     progresso = Signal(int)
     falhou_download = Signal(str)
+
+
+def pasta_padrao_litofanias() -> str:
+    base = os.path.join(os.path.expanduser("~"), "Documents")
+    if not os.path.isdir(base):
+        base = os.path.expanduser("~")
+    return os.path.join(base, "Litofanias")
 
 
 def _spin(minimo, maximo, passo, casas, sufixo):
@@ -88,6 +97,8 @@ class JanelaPrincipal(QMainWindow):
         self._timer.timeout.connect(self.atualizar_previas)
         self._ler_parametros_na_tela()
         self._atualizar_estado()
+        self.modos.setCurrentIndex(min(1, max(0, self.config.value("modo", 0, type=int))))
+        self._acoes_do_modo()
 
         self._sinais = SinaisAtualizacao()
         self._sinais.encontrada.connect(self._atualizacao_encontrada)
@@ -113,12 +124,16 @@ class JanelaPrincipal(QMainWindow):
             a.triggered.connect(fn)
             tb.addAction(a)
             return a
-        acao("Abrir foto", QKeySequence.StandardKey.Open, self.abrir_foto_dialogo)
+        self.a_abrir = acao("Abrir foto", QKeySequence.StandardKey.Open,
+                            lambda: self.placa.abrir_logo_dialogo() if self._na_placa() else self.abrir_foto_dialogo())
         acao("Abrir projeto", "Ctrl+Shift+O", self.abrir_projeto_dialogo)
-        self.a_salvar = acao("Salvar projeto", QKeySequence.StandardKey.Save, self.salvar_projeto)
+        self.a_salvar = acao("Salvar projeto", QKeySequence.StandardKey.Save,
+                             lambda: self.placa.salvar_projeto() if self._na_placa() else self.salvar_projeto())
         tb.addSeparator()
-        self.a_exportar = acao("Exportar", "Ctrl+E", self.exportar_dialogo)
+        self.a_exportar = acao("Exportar", "Ctrl+E",
+                               lambda: self.placa.exportar_dialogo() if self._na_placa() else self.exportar_dialogo())
         tb.addSeparator()
+        acao("Claude (MCP)", None, self.configurar_claude)
         acao("Atualizações", None, lambda: self.verificar_atualizacao(manual=True))
         self.a_auto = QAction("Procurar atualizações ao abrir", self, checkable=True)
         self.a_auto.setChecked(self.config.value("verificar_atualizacoes", True, type=bool))
@@ -296,7 +311,14 @@ class JanelaPrincipal(QMainWindow):
         area.setMinimumWidth(330)
         divisor.addWidget(area)
         divisor.setSizes([560, 470, 330])
-        self.setCentralWidget(divisor)
+        self.modos = QTabWidget()
+        self.modos.setDocumentMode(True)
+        self.modos.addTab(divisor, "Litofania")
+        self.placa = AbaPlaca()
+        self.modos.addTab(self.placa, "Placa de logo")
+        self.modos.currentChanged.connect(self._mudou_modo)
+        self.placa.estadoMudou.connect(self._acoes_do_modo)
+        self.setCentralWidget(self.modos)
 
         for s in (self.s_largura, self.s_altura, self.s_abertura, self.s_tmin, self.s_tmax, self.s_tmold,
                   self.s_borda, self.s_faixa, self.s_mold_inf, self.s_passo, self.s_brilho, self.s_contraste,
@@ -305,6 +327,27 @@ class JanelaPrincipal(QMainWindow):
         for c in (self.c_faixa, self.c_base, self.c_refl, self.c_tampa):
             c.toggled.connect(self._mudou_parametro)
         self.setAcceptDrops(True)
+
+    # ------------------------------------------------------------ modos (Litofania | Placa de logo)
+    def _na_placa(self) -> bool:
+        return self.modos.currentWidget() is self.placa
+
+    def _mudou_modo(self, _=None):
+        self.config.setValue("modo", self.modos.currentIndex())
+        self._acoes_do_modo()
+
+    def _acoes_do_modo(self):
+        if not hasattr(self, "a_abrir"):
+            return
+        if self._na_placa():
+            self.a_abrir.setText("Abrir logo")
+            self.a_exportar.setEnabled(self.placa.b_exportar.isEnabled())
+            self.a_salvar.setEnabled(self.placa.img is not None)
+        else:
+            self.a_abrir.setText("Abrir foto")
+            pode = self.cinza is not None and not self.p.erros()
+            self.a_exportar.setEnabled(pode)
+            self.a_salvar.setEnabled(self.cinza is not None)
 
     # ------------------------------------------------------------ parâmetros <-> tela
     def _spins_suporte(self) -> dict:
@@ -403,8 +446,16 @@ class JanelaPrincipal(QMainWindow):
             self.abrir_arquivo(caminho)
 
     def abrir_arquivo(self, caminho: str):
+        if caminho.lower().endswith(aba_placa.EXT_PROJETO):
+            self.modos.setCurrentWidget(self.placa)
+            self.placa.abrir_projeto(caminho)
+            return
         if caminho.lower().endswith(projeto_mod.EXTENSAO):
+            self.modos.setCurrentIndex(0)
             self.abrir_projeto(caminho)
+            return
+        if self._na_placa():
+            self.placa.abrir_arquivo(caminho)
             return
         if not caminho.lower().endswith(FORMATOS_ACEITOS):
             QMessageBox.warning(self, NOME_APP, "Formato não suportado. Use JPG, PNG ou WEBP.")
@@ -542,8 +593,7 @@ class JanelaPrincipal(QMainWindow):
         self.recorte_w.update()
         pode = self.cinza is not None and not erros
         self.b_exportar.setEnabled(pode)
-        self.a_exportar.setEnabled(pode)
-        self.a_salvar.setEnabled(self.cinza is not None)
+        self._acoes_do_modo()
 
     def _linhas_suporte(self) -> list[str]:
         p = self.p
@@ -598,9 +648,11 @@ class JanelaPrincipal(QMainWindow):
 
     def abrir_projeto_dialogo(self):
         caminho, _ = QFileDialog.getOpenFileName(self, "Abrir projeto", self.config.value("pasta_projetos", ""),
-                                                 f"Projeto de litofania (*{projeto_mod.EXTENSAO})")
+                                                 f"Projetos (*{projeto_mod.EXTENSAO} *{aba_placa.EXT_PROJETO});;"
+                                                 f"Projeto de litofania (*{projeto_mod.EXTENSAO});;"
+                                                 f"Projeto de placa de logo (*{aba_placa.EXT_PROJETO})")
         if caminho:
-            self.abrir_projeto(caminho)
+            self.abrir_arquivo(caminho)
 
     def abrir_projeto(self, caminho: str):
         try:
@@ -619,17 +671,13 @@ class JanelaPrincipal(QMainWindow):
     def exportar_dialogo(self):
         if self.cinza is None or self.p.erros():
             return
-        nome, ok = QInputDialog.getText(self, "Exportar", "Nome da peça (vai no nome dos arquivos):",
-                                        text=self.nome_saida or "foto")
-        if not ok or not nome.strip():
+        base = self.config.value("pasta_saida", "") or pasta_padrao_litofanias()
+        dlg = DialogoSalvarEm(self, "Exportar litofania", self.nome_saida or "foto", base)
+        if dlg.exec() != DialogoSalvarEm.DialogCode.Accepted:
             return
-        self.nome_saida = nome.strip()
-        base = QFileDialog.getExistingDirectory(self, "Escolha onde criar a pasta da peça",
-                                                self.config.value("pasta_saida", ""))
-        if not base:
-            return
-        self.config.setValue("pasta_saida", base)
-        pasta = os.path.join(base, nome_seguro(self.nome_saida))
+        self.nome_saida = dlg.nome()
+        self.config.setValue("pasta_saida", dlg.e_pasta.text().strip())
+        pasta = dlg.pasta_final()
         existentes = [a for a in arquivos_saida(self.nome_saida, self.p) if os.path.exists(os.path.join(pasta, a))]
         if existentes:
             r = QMessageBox.question(self, "Sobrescrever?",
@@ -764,6 +812,42 @@ class JanelaPrincipal(QMainWindow):
         from PySide6.QtWidgets import QApplication
         QApplication.quit()
 
+    # ------------------------------------------------------------ Claude Desktop (MCP)
+    def configurar_claude(self):
+        from .. import claude_desktop as cd
+        caminho = cd.caminho_config()
+        ja = caminho and cd.esta_configurado(caminho)
+        caixa = QMessageBox(self)
+        caixa.setWindowTitle("Usar pelo Claude (MCP)")
+        caixa.setTextFormat(Qt.TextFormat.RichText)
+        caixa.setText(
+            "O programa traz um servidor MCP local. No <b>Claude Desktop</b>, as conversas (por exemplo, no "
+            "projeto MasterPrinted 3D) passam a ter as ferramentas <i>placa_logo_analisar</i>, "
+            "<i>placa_logo_gerar</i> e <i>litofania_gerar</i>.<br><br>"
+            "O Claude manda só o caminho do arquivo e as escolhas; o cálculo roda aqui e volta um resumo curto "
+            "(medidas, trocas de filamento, arquivos). A imagem do cliente não sai do computador.<br><br>"
+            + ("<b>Já está configurado.</b>" if ja else
+               "Clique em <b>Adicionar ao Claude Desktop</b> e depois feche e abra o Claude Desktop.")
+            + f"<br><br>Arquivo: {caminho or '(não encontrado)'}")
+        caixa.setDetailedText(cd.trecho_json())
+        b_add = caixa.addButton("Adicionar ao Claude Desktop", QMessageBox.ButtonRole.AcceptRole)
+        b_copiar = caixa.addButton("Copiar configuração", QMessageBox.ButtonRole.ActionRole)
+        caixa.addButton(QMessageBox.StandardButton.Close)
+        caixa.exec()
+        if caixa.clickedButton() is b_copiar:
+            from PySide6.QtWidgets import QApplication
+            QApplication.clipboard().setText(cd.trecho_json())
+            self.statusBar().showMessage("Configuração copiada.", 5000)
+        elif caixa.clickedButton() is b_add:
+            try:
+                arq = cd.adicionar(caminho)
+                QMessageBox.information(self, "Claude (MCP)",
+                                        f"Pronto. Feche o Claude Desktop (inclusive na bandeja) e abra de novo.\n\n"
+                                        f"Arquivo: {arq}\nCópia do anterior: {arq}.bak")
+            except Exception as exc:  # noqa: BLE001
+                QMessageBox.critical(self, "Claude (MCP)", f"Não consegui alterar a configuração:\n{exc}\n\n"
+                                     "Use \"Copiar configuração\" e cole no arquivo à mão.")
+
     # ------------------------------------------------------------ outros
     def dragEnterEvent(self, ev):
         if ev.mimeData().hasUrls():
@@ -777,7 +861,8 @@ class JanelaPrincipal(QMainWindow):
     def sobre(self):
         QMessageBox.about(self, f"Sobre o {NOME_APP}",
                           f"<b>{NOME_APP} {__version__}</b><br>Senembi T-Labs<br><br>"
-                          "Transforma uma foto em litofania (STL) para impressão 3D.<br>"
+                          "Transforma uma foto em litofania (STL) e um logo em placa de 2 ou 3 cores "
+                          "com suporte, para impressão 3D.<br>"
                           "Funciona sem internet: as fotos não saem do computador. A única consulta à "
                           "internet é a busca de atualizações (só leitura, pode ser desligada).<br><br>"
                           "Bibliotecas: Qt for Python/PySide6 (LGPLv3), NumPy (BSD), OpenCV (Apache 2.0), "

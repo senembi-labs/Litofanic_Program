@@ -1,0 +1,11 @@
+{
+  "png": "seu_logo_arte.png",
+  "nome": "seu_logo_modelo",
+  "largura": 240, "margem": 7, "margem_inferior": 9.7, "raio_canto": 5,
+  "cores_previa": [[245, 245, 245], [40, 110, 160], [25, 25, 25]],
+  "elementos": [
+    {"nome": "icone predios", "nivel": "low", "fonte": "alfa", "caixa": [0, 0, 1045, 1000]},
+    {"nome": "Seu Logo", "nivel": "top", "fonte": "alfa", "caixa": [1045, 0, 2975, 678]},
+    {"nome": "SUA MARCA EM 3D", "nivel": "low", "fonte": "alfa", "caixa": [1045, 678, 2975, 1000], "detalhe_min": 0.15, "area_min": 0.1, "engrossar": 0.1}
+  ]
+}

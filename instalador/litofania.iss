@@ -2,7 +2,7 @@
 ; Gerar: depois do PyInstaller, rodar  "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" instalador\litofania.iss
 #define Versao GetEnv("LITOFANIA_VERSAO")
 #if Versao == ""
-  #define Versao "0.2.0"
+  #define Versao "0.3.0"
 #endif
 
 [Setup]
@@ -33,7 +33,7 @@ Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
 Name: "atalho"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos:"
-Name: "associar"; Description: "Abrir arquivos .litofania com este programa"; GroupDescription: "Arquivos:"
+Name: "associar"; Description: "Abrir arquivos .litofania e .placalogo com este programa"; GroupDescription: "Arquivos:"
 
 [Files]
 Source: "..\dist\LitofaniaSenembi\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -47,6 +47,9 @@ Name: "{autodesktop}\Litofania Senembi"; Filename: "{app}\LitofaniaSenembi.exe";
 Root: HKA; Subkey: "Software\Classes\.litofania"; ValueType: string; ValueName: ""; ValueData: "LitofaniaSenembi.Projeto"; Flags: uninsdeletevalue; Tasks: associar
 Root: HKA; Subkey: "Software\Classes\LitofaniaSenembi.Projeto"; ValueType: string; ValueName: ""; ValueData: "Projeto de litofania"; Flags: uninsdeletekey; Tasks: associar
 Root: HKA; Subkey: "Software\Classes\LitofaniaSenembi.Projeto\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\LitofaniaSenembi.exe"" ""%1"""; Tasks: associar
+Root: HKA; Subkey: "Software\Classes\.placalogo"; ValueType: string; ValueName: ""; ValueData: "LitofaniaSenembi.Placa"; Flags: uninsdeletevalue; Tasks: associar
+Root: HKA; Subkey: "Software\Classes\LitofaniaSenembi.Placa"; ValueType: string; ValueName: ""; ValueData: "Projeto de placa de logo"; Flags: uninsdeletekey; Tasks: associar
+Root: HKA; Subkey: "Software\Classes\LitofaniaSenembi.Placa\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\LitofaniaSenembi.exe"" ""%1"""; Tasks: associar
 
 [Run]
 Filename: "{app}\LitofaniaSenembi.exe"; Description: "Abrir o Litofania Senembi"; Flags: nowait postinstall skipifsilent

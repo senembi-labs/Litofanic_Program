@@ -20,4 +20,21 @@ exe = EXE(
     console=False,
     icon="litofania/recursos/icone.ico" if __import__("os").path.exists("litofania/recursos/icone.ico") else None,
 )
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="LitofaniaSenembi")
+# servidor MCP para o Claude Desktop (console, sem Qt)
+b = Analysis(
+    ["mcp_iniciar.py"],
+    pathex=["."],
+    datas=[],
+    hiddenimports=[],
+    excludes=["tkinter", "matplotlib", "trimesh", "shapely", "pytest", "PySide6"],
+    noarchive=False,
+)
+pyz_b = PYZ(b.pure, b.zipped_data, cipher=block_cipher)
+exe_b = EXE(
+    pyz_b, b.scripts, [],
+    exclude_binaries=True,
+    name="LitofaniaSenembi-mcp",
+    console=True,
+)
+coll = COLLECT(exe, a.binaries, a.datas, exe_b, b.binaries, b.datas, strip=False, upx=False,
+               name="LitofaniaSenembi")

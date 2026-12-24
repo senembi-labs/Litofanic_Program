@@ -1,0 +1,14 @@
+{
+  "png": "logo_senembi.png",
+  "nome": "senembi_t-labs",
+  "largura": 240, "margem": 7, "margem_inferior": 9.5, "raio_canto": 5,
+  "cores_previa": [[25, 25, 25], [110, 200, 60], [245, 245, 245]],
+  "elementos": [
+    {"nome": "camaleao", "nivel": "low", "fonte": "alfa", "caixa": [200, 290, 590, 700]},
+    {"nome": "SENEMBI", "nivel": "top", "fonte": "alfa", "caixa": [590, 395, 1300, 505]},
+    {"nome": "T-LABS e linhas", "nivel": "low", "fonte": "alfa", "caixa": [570, 505, 1300, 565]},
+    {"nome": "slogan", "nivel": "low", "fonte": "alfa", "caixa": [590, 565, 1300, 615], "detalhe_min": 0.15, "area_min": 0.1, "engrossar": 0.2}
+  ],
+  "furos": [{"tipo": "circulo", "centro_px": [459, 387], "raio_px": 30}],
+  "engrenagens": [{"centro_px": [459, 387], "raio_px": 18, "dentes": 8, "nivel": "top"}]
+}

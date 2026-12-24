@@ -1,7 +1,8 @@
-# Litofania Senembi — programa de Windows (versão 0.2.0)
+# Litofania Senembi — programa de Windows (versão 0.3.0)
 
-Transforma uma foto em litofania pronta para imprimir (STL binário, mm). Funciona sem internet:
-as fotos dos clientes não saem do computador.
+Transforma uma foto em litofania pronta para imprimir (STL binário, mm) e, desde a 0.3.0, um logo em
+**placa de logo** de 2 ou 3 cores com suporte. Funciona sem internet: as fotos e os logos dos clientes não
+saem do computador. A janela tem duas abas no alto: **Litofania** e **Placa de logo**.
 
 ## Tela
 
@@ -51,6 +52,67 @@ Avisos: faixa do topo da imagem coberta pela tampa (sombreada na prévia e no re
 (ângulo < 10°, estimativa pelo centro de massa com o mesmo material em todas as peças).
 Código: `litofania/nucleo/suporte.py`.
 
+## Placa de logo (desde 0.3.0)
+
+Painel de mesa com o logo em relevo, impresso em 2 ou 3 cores trocando o filamento por altura, e um suporte
+separado inclinado a 60°. Pedido: `PROMPT_placa_de_logo_easy_litofanic.md` (Drive, 110206); geometria igual a
+`referencia/placa_logo.py`, reescrita só com manifold3d (Clipper2) e OpenCV em `litofania/nucleo/placa_logo.py`.
+
+1. Aba **Placa de logo** → **Abrir logo** (PNG, JPG, WEBP; ou arraste o arquivo).
+2. **Fundo**: automático (transparência; sem transparência, a cor das bordas, inclusive dentro das letras),
+   só transparência, ou uma cor escolhida clicando na imagem, com tolerância. Em rosa: o que foi removido.
+3. **Partes do logo**: sugestão automática por linha de texto e por cor (maior linha de texto em Destaque
+   alto; desenho, linhas menores e slogan em Relevo). Clique numa parte (Ctrl soma) e escolha a opção:
+
+   | Opção | Topo | Cor |
+   |---|---|---|
+   | Destaque alto | 7,2 mm | 3 |
+   | Destaque | 6,4 mm | 3 |
+   | Relevo | 5,6 mm | 2 |
+   | Mostrar a base | 4,0 mm (recorta o relevo em volta, qualquer forma) | 1 |
+   | Ignorar | fora do desenho e do cálculo do tamanho | – |
+
+   Juntar, Dividir (retângulo), Por cor, Renomear e Sugerir de novo. Roda do mouse = zoom no cursor,
+   botão direito = mover. Texto pequeno (letras até ~4 mm) é engrossado 0,2 mm por lado (desligável).
+4. **Texto extra** (opcional): uma linha abaixo do logo, com fonte do Windows e altura em mm.
+5. **Medidas**: largura (240), altura (automática ou fixa: o logo diminui e centraliza, nunca distorce),
+   3 ou 2 cores (com 2, todo relevo vai para 5,6 mm), gerar suporte. Em Avançado: margens (7 / 9,5),
+   raio (5), folga do rasgo (0,15), alturas dos níveis (aviso se não forem múltiplas de 0,16 e 0,20) e mesa
+   (260 × 260, só aviso). Cores na tela servem só para a prévia.
+6. Abas **Frente** e **3D** (montada no suporte): feitas dos mesmos contornos do STL.
+7. **Exportar STL…**: já vem com a pasta padrão `Documentos\Placas de logo`; troque a pasta e o nome na hora.
+
+Pasta exportada: `placa_<nome>.stl`, `suporte_<nome>.stl`, `por_cor/placa_<nome>_cor1_base.stl`,
+`_cor2.stl`, `_cor3.stl` (só com 3 cores; mesma origem, cores 2 e 3 na altura em que ficam na placa),
+`previa_<nome>.png`, `info_<nome>.json`. Sem 3MF. Antes de gravar: placa e suporte fechados com um corpo só,
+arquivos por cor fechados, soma dos volumes por cor = volume da placa (±0,1%), placa montada sem invadir o
+suporte (< 0,5 mm³). Recusa: nenhuma parte com relevo, margem inferior < 9 mm; sem suporte estável até 160 mm
+de profundidade pergunta se exporta só a placa. Avisos: mesa, parte que perdeu > 10% da área, < 5 px/mm.
+
+**Salvar projeto** na aba grava um `.placalogo` (logo, partes, opções e medidas).
+
+## Usar pelo Claude (MCP local)
+
+O programa instala também `LitofaniaSenembi-mcp.exe`, um servidor MCP local (stdio). Botão **Claude (MCP)** →
+**Adicionar ao Claude Desktop** acrescenta a entrada `litofania-senembi` em
+`%APPDATA%\Claude\claude_desktop_config.json` (cópia do anterior em `.bak`); depois feche e abra o Claude
+Desktop. Ferramentas:
+
+- `placa_logo_analisar(caminho)`: remove o fundo, separa as partes e devolve uma lista curta
+  (id, nome, opção sugerida, posição em %). `mostrar_imagem=true` devolve uma miniatura numerada.
+- `placa_logo_gerar(caminho, opcoes={id: opção}, largura, altura, cores, texto_extra, pasta, nome, …)`:
+  calcula, confere e grava; devolve medidas, volumes, trocas de filamento e arquivos (~10 linhas).
+  `so_conferir=true` não grava.
+- `litofania_gerar(caminho, formato, largura, altura, …)`: litofania + base/refletor/tampa.
+
+O cálculo roda no PC; só o caminho, as escolhas e o resumo passam pela conversa. Sugestão de instrução para
+o projeto **MasterPrinted 3D** no Claude:
+
+> Para placa de logo, use as ferramentas do litofania-senembi: chame placa_logo_analisar com o caminho do
+> arquivo, escolha as opções (maior texto em Destaque alto, desenho e slogan em Relevo, salvo pedido
+> diferente) e chame placa_logo_gerar. Não peça imagem sem necessidade. Responda só com as medidas, as
+> trocas de filamento e a pasta.
+
 ## Geometria
 
 Igual ao script `referencia/litofania_curva_led.py`: mesmos vértices, mesmos 1.505.000 triângulos e a
@@ -59,6 +121,9 @@ Relevo do lado de fora (face convexa), face interna lisa com raio R_int, imagem 
 apoiada em Z = 0, quem olha fica em −Y.
 
 ## Código
+
+- `litofania/nucleo/placa_logo.py`, `litofania/ui/aba_placa.py`: placa de logo (0.3.0).
+- `litofania/mcp_servidor.py`, `litofania/claude_desktop.py`, `mcp_iniciar.py`: servidor MCP (0.3.0).
 
 ```
 litofania/nucleo/   cálculo, sem interface (testável sozinho)
