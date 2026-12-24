@@ -358,6 +358,21 @@ def test_elemento_fora_da_placa_avisa_e_corta():
     assert r.contornos.top.bounds()[2] <= 240 + 1e-6
 
 
+def test_texto_inteiro_fora_da_placa_e_ignorado():
+    # achado no teste da 0.4.0: o texto todo fora deixava o nível vazio e o arquivo por cor "não fechado"
+    p = pl.ParametrosPlaca(altura=100)
+    dentro = pl.Elemento(1, "texto", 120, 60, texto="Adega", fonte="DejaVuSans-Bold.ttf", altura_letra=15)
+    fora = pl.Elemento(2, "texto", 120, -20, texto="desde 1980", fonte="DejaVuSans.ttf", altura_letra=8,
+                       nivel="low")
+    r = pl.calcular(None, None, None, None, pl.ParametrosPlaca(altura=100, cores=3), elementos=[dentro, fora])
+    assert r.ok, r.problemas
+    assert any('"desde 1980" está fora da placa' in a for a in r.avisos)
+    so = pl.calcular(None, None, None, None, p, elementos=[pl.Elemento(**dentro.para_dict())])
+    assert r.contornos.low.area() == pytest.approx(so.contornos.low.area(), rel=1e-6)
+    with pytest.raises(pl.ErroPlaca, match="fora da placa"):
+        pl.calcular(None, None, None, None, p, elementos=[fora])
+
+
 def test_texto_na_faixa_do_suporte_e_recusado():
     p = pl.ParametrosPlaca(altura=80)
     els = [pl.Elemento(1, "texto", 120, 6, texto="baixo", fonte="DejaVuSans-Bold.ttf", altura_letra=6)]

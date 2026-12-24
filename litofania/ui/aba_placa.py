@@ -660,7 +660,7 @@ class AbaPlaca(QWidget):
         self.c_fonte.currentFontChanged.connect(lambda _: self._editou_texto())
         self.c_negrito = QCheckBox("Negrito")
         self.c_negrito.toggled.connect(lambda _: self._editou_texto())
-        self.s_texto_alt = _spin(1, 200, 0.5, 1, " mm")
+        self.s_texto_alt = _spin(1, 200, 0.5, 2, " mm")
         self.s_texto_alt.valueChanged.connect(lambda _: self._editou_texto())
         self.c_nivel_texto = QComboBox()
         for txt in ("Destaque alto", "Destaque", "Relevo"):

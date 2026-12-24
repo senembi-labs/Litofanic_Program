@@ -567,9 +567,13 @@ def contornos_layout(p: ParametrosPlaca, elementos: list[Elemento], logo=None, d
     lv = {"low": [], "mid": [], "top": []}
     furos, perdidos, caixas = [], [], []
     escala = 1 / PPM_TEXTO
+    placa = _retangulo_arredondado(W, H, p.raio_canto)
+    ignorados = []
     for el in elementos:
         if cancelado():
             raise InterruptedError
+        antes = {k: len(v) for k, v in lv.items()}
+        n_furos = len(furos)
         if el.tipo == "logo":
             if logo is None:
                 continue
@@ -601,14 +605,24 @@ def contornos_layout(p: ParametrosPlaca, elementos: list[Elemento], logo=None, d
             g = g.translate((el.x - m.shape[1] * s / 2, el.y - m.shape[0] * s / 2))
             nivel = el.nivel if el.nivel in NIVEIS else "low"
             lv["low" if p.cores == 2 else nivel].append(g)
+        # elemento inteiro fora da placa: ignora (senão sobra um nível vazio e o arquivo por cor quebra)
+        novos = [g for k, v in lv.items() for g in v[antes[k]:]]
+        if novos and (_uniao(novos) ^ placa).area() < AREA_MIN:
+            for k in lv:
+                del lv[k][antes[k]:]
+            del furos[n_furos:]
+            ignorados.append("O logo" if el.tipo == "logo" else f"O texto \"{el.texto.strip()}\"")
     if all(_uniao(v).is_empty() for v in lv.values()):
+        if ignorados:
+            raise ErroPlaca(" e ".join(ignorados) + (" está" if len(ignorados) == 1 else " estão")
+                            + " fora da placa: arraste para dentro ou ajuste X e Y.")
         raise ErroPlaca("A placa não tem relevo: escreva um texto ou abra um logo com pelo menos uma parte em "
                         "Relevo, Destaque ou Destaque alto.")
     c = _montar_niveis(W, H, p, lv, furos, escala, perdidos, caixas)
     tudo = _uniao([_uniao(v) for v in lv.values()])
     b = tudo.bounds()
     x0, y0, x1, y1 = area_util(p)
-    fora = []
+    fora = [f"{n} está fora da placa e foi ignorado." for n in ignorados]
     if b[0] < -1e-6 or b[1] < -1e-6 or b[2] > W + 1e-6 or b[3] > H + 1e-6:
         fora.append("Parte do relevo passa da borda da placa e foi cortada.")
     elif b[0] < x0 - .05 or b[2] > x1 + .05 or b[3] > y1 + .05:
