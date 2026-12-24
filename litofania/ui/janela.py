@@ -342,7 +342,7 @@ class JanelaPrincipal(QMainWindow):
         if self._na_placa():
             self.a_abrir.setText("Abrir logo")
             self.a_exportar.setEnabled(self.placa.b_exportar.isEnabled())
-            self.a_salvar.setEnabled(self.placa.img is not None)
+            self.a_salvar.setEnabled(self.placa.tem_conteudo())
         else:
             self.a_abrir.setText("Abrir foto")
             pode = self.cinza is not None and not self.p.erros()

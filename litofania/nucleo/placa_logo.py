@@ -387,6 +387,7 @@ class Contornos:
     escala: float                   # mm por px
     perdidos: list = field(default_factory=list)   # partes que perderam > 10% da área
     caixas_perdidas: list = field(default_factory=list)
+    fora: list = field(default_factory=list)       # avisos de posição (fluxo com elementos)
 
 
 def contornos(img: np.ndarray, sil: np.ndarray, rotulos: np.ndarray, partes: list[Parte], p: ParametrosPlaca,
@@ -419,20 +420,36 @@ def contornos(img: np.ndarray, sil: np.ndarray, rotulos: np.ndarray, partes: lis
         return c[0] * s + dx, (Hpx - c[1]) * s + dy
 
     lv = {"low": [], "mid": [], "top": []}
-    furos = []
-    perdidos, caixas = [], []
+    furos, perdidos, caixas = [], [], []
+    _regioes_logo(sil, rotulos, usadas, p, s, dx, dy, lv, furos, perdidos, caixas, cancelado)
+    for e in engrenagens:
+        nivel = "low" if p.cores == 2 else e.get("nivel", "top")
+        lv[nivel].append(_engrenagem(*ponto(e["centro_px"]), e["raio_px"] * s, e.get("dentes", 8)))
+    for f in furos_circ:
+        furos.append(_circulo(*ponto(f["centro_px"]), f["raio_px"] * s, 192))
+    return _montar_niveis(W, H, p, lv, furos, s, perdidos, caixas)
+
+
+def _limites(fino: bool, pt: "Parte | None" = None):
+    det = pt.detalhe_min if pt is not None and pt.detalhe_min is not None else (FINO_DETALHE if fino else DETALHE_MIN)
+    area = pt.area_min if pt is not None and pt.area_min is not None else (FINO_AREA if fino else AREA_MIN)
+    eng = (pt.engrossar if pt is not None else 0.0) or \
+        (FINO_ENGROSSAR if fino and (pt is None or pt.detalhe_min is None) else 0.0)
+    return det, area, eng
+
+
+def _regioes_logo(sil, rotulos, usadas, p, s, dx, dy, lv, furos, perdidos, caixas, cancelado=lambda: False):
+    Hpx = sil.shape[0]
     for pt in usadas:
         if cancelado():
             raise InterruptedError
-        m = mascaras[pt.id]
+        m = (rotulos == pt.id) & sil
         if not m.any():
             continue
         fino = pt.fino
         if fino is None:
             fino = p.texto_fino_auto and 0 < altura_tipica_letra_px(m) * s <= LETRA_PEQUENA_MM
-        det = pt.detalhe_min if pt.detalhe_min is not None else (FINO_DETALHE if fino else DETALHE_MIN)
-        area = pt.area_min if pt.area_min is not None else (FINO_AREA if fino else AREA_MIN)
-        eng = pt.engrossar or (FINO_ENGROSSAR if fino and pt.detalhe_min is None else 0.0)
+        det, area, eng = _limites(fino, pt)
         g = limpar(mascara_para_contorno(m, s, Hpx), det, area)
         if eng:
             g = _off(g, eng)
@@ -444,18 +461,13 @@ def contornos(img: np.ndarray, sil: np.ndarray, rotulos: np.ndarray, partes: lis
             yy, xx = np.where(m)
             caixas.append([int(xx.min()), int(yy.min()), int(xx.max()) + 1, int(yy.max()) + 1])
         g = g.translate((dx, dy))
-        nivel = pt.nivel
-        if nivel == "base":
+        if pt.nivel == "base":
             furos.append(g)
             continue
-        if p.cores == 2:
-            nivel = "low"            # com 2 cores todo o relevo vai para o nível low
-        lv[nivel].append(g)
-    for e in engrenagens:
-        nivel = "low" if p.cores == 2 else e.get("nivel", "top")
-        lv[nivel].append(_engrenagem(*ponto(e["centro_px"]), e["raio_px"] * s, e.get("dentes", 8)))
-    for f in furos_circ:
-        furos.append(_circulo(*ponto(f["centro_px"]), f["raio_px"] * s, 192))
+        lv["low" if p.cores == 2 else pt.nivel].append(g)   # com 2 cores todo o relevo vai para low
+
+
+def _montar_niveis(W, H, p, lv, furos, s, perdidos, caixas) -> Contornos:
     furo = _uniao(furos)
     placa = _retangulo_arredondado(W, H, p.raio_canto)
     reg = {k: (_uniao(v) ^ placa) for k, v in lv.items()}
@@ -464,6 +476,145 @@ def contornos(img: np.ndarray, sil: np.ndarray, rotulos: np.ndarray, partes: lis
     low = (reg["low"] - furo) + alto
     mid = reg["mid"] - reg["top"]
     return Contornos(placa, low, mid, reg["top"], W, H, s, perdidos, caixas)
+
+
+# ------------------------------------------------------------ fluxo novo: placa fixa + elementos posicionados
+PPM_TEXTO = 20.0          # px por mm ao desenhar texto
+
+
+@dataclass
+class Elemento:
+    """Texto ou logo sobre a placa. x, y = centro da caixa da tinta, em mm (origem no canto inferior
+    esquerdo da placa, Y para cima)."""
+    id: int
+    tipo: str = "texto"           # "texto" | "logo"
+    x: float = 120.0
+    y: float = 50.0
+    largura: float = 100.0        # logo: largura da caixa das partes usadas (mm)
+    texto: str = ""
+    fonte: str = "Arial"
+    negrito: bool = True
+    altura_letra: float = 8.0     # texto: altura da tinta da linha (mm)
+    nivel: str = "top"            # texto: top | mid | low
+
+    def para_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def de_dict(cls, d: dict) -> "Elemento":
+        nomes = set(cls.__dataclass_fields__)
+        return cls(**{k: v for k, v in d.items() if k in nomes})
+
+
+def desenhar_texto_pillow(texto: str, fonte: str, negrito: bool, h_px: int) -> np.ndarray:
+    if negrito and not os.path.splitext(fonte)[1]:
+        fonte_arq = {"arial": "arialbd.ttf"}.get(fonte.lower(), fonte)
+    else:
+        fonte_arq = fonte if os.path.splitext(fonte)[1] else fonte.lower().replace(" ", "") + ".ttf"
+    return mascara_texto_pillow(texto, fonte_arq, h_px)
+
+
+def mascara_do_texto(el: Elemento, desenhar) -> np.ndarray:
+    """Máscara recortada na tinta, a PPM_TEXTO px/mm."""
+    m = desenhar(el.texto, el.fonte, el.negrito, max(4, int(round(el.altura_letra * PPM_TEXTO))))
+    if not m.any():
+        return m[:0, :0]
+    yy, xx = np.where(m)
+    return m[yy.min():yy.max() + 1, xx.min():xx.max() + 1]
+
+
+def caixa_logo_px(sil, rotulos, partes):
+    """(x0, y0, x1, y1) em px das partes usadas (sem Ignorar), ou None."""
+    ids = [pt.id for pt in partes if pt.nivel != "ignorar"]
+    m = np.isin(rotulos, ids) & sil
+    if not m.any():
+        return None
+    ys, xs = np.where(m)
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+def area_util(p: ParametrosPlaca):
+    """(x0, y0, x1, y1) em mm onde o relevo pode ficar."""
+    return p.margem, p.margem_inferior, p.largura - p.margem, p.altura - p.margem
+
+
+def encaixar_logo(el: Elemento, caixa_px, p: ParametrosPlaca, area=None) -> Elemento:
+    """Maior tamanho que cabe na área (padrão: área útil), centralizado nela."""
+    x0, y0, x1, y1 = area or area_util(p)
+    bw, bh = caixa_px[2] - caixa_px[0], caixa_px[3] - caixa_px[1]
+    esc = min((x1 - x0) / bw, (y1 - y0) / bh)
+    el.largura = round(bw * esc, 2)
+    el.x, el.y = round((x0 + x1) / 2, 2), round((y0 + y1) / 2, 2)
+    return el
+
+
+def altura_automatica(caixa_px, p: ParametrosPlaca) -> float:
+    """Altura que a placa teria no fluxo antigo (logo na largura útil)."""
+    bw, bh = caixa_px[2] - caixa_px[0], caixa_px[3] - caixa_px[1]
+    return round(p.margem_inferior + bh * (p.largura - 2 * p.margem) / bw + p.margem, 2)
+
+
+def contornos_layout(p: ParametrosPlaca, elementos: list[Elemento], logo=None, desenhar_texto=None,
+                     cancelado=lambda: False) -> Contornos:
+    """logo = (img, sil, rotulos, partes) ou None. desenhar_texto(texto, fonte, negrito, h_px) -> máscara."""
+    erros = p.erros()
+    if not p.altura or p.altura <= 0:
+        erros.append("Defina a altura da placa.")
+    if erros:
+        raise ErroPlaca(" ".join(erros))
+    desenhar_texto = desenhar_texto or desenhar_texto_pillow
+    W, H = float(p.largura), float(p.altura)
+    lv = {"low": [], "mid": [], "top": []}
+    furos, perdidos, caixas = [], [], []
+    escala = 1 / PPM_TEXTO
+    for el in elementos:
+        if cancelado():
+            raise InterruptedError
+        if el.tipo == "logo":
+            if logo is None:
+                continue
+            img, sil, rot, partes = logo
+            usadas = [pt for pt in partes if pt.nivel != "ignorar"]
+            cx = caixa_logo_px(sil, rot, partes)
+            if cx is None or el.largura <= 0:
+                continue
+            s = el.largura / (cx[2] - cx[0])
+            Hpx = sil.shape[0]
+            dx = el.x - (cx[0] + cx[2]) / 2 * s
+            dy = el.y - (Hpx - (cx[1] + cx[3]) / 2) * s
+            _regioes_logo(sil, rot, usadas, p, s, dx, dy, lv, furos, perdidos, caixas, cancelado)
+            escala = s
+        elif el.tipo == "texto" and el.texto.strip() and el.altura_letra > 0:
+            m = mascara_do_texto(el, desenhar_texto)
+            if not m.size:
+                continue
+            s = 1 / PPM_TEXTO
+            fino = p.texto_fino_auto and el.altura_letra <= LETRA_PEQUENA_MM
+            det, area, eng = _limites(fino)
+            g = limpar(mascara_para_contorno(m, s, m.shape[0]), det, area)
+            if eng:
+                g = _off(g, eng)
+            px = m.sum() * s * s
+            if el.nivel in NIVEIS and px and g.area() < .9 * px:
+                perdidos.append(dict(parte=f"Texto \"{el.texto}\"",
+                                     area_perdida_pct=round(100 * (1 - g.area() / px), 1)))
+            g = g.translate((el.x - m.shape[1] * s / 2, el.y - m.shape[0] * s / 2))
+            nivel = el.nivel if el.nivel in NIVEIS else "low"
+            lv["low" if p.cores == 2 else nivel].append(g)
+    if all(_uniao(v).is_empty() for v in lv.values()):
+        raise ErroPlaca("A placa não tem relevo: escreva um texto ou abra um logo com pelo menos uma parte em "
+                        "Relevo, Destaque ou Destaque alto.")
+    c = _montar_niveis(W, H, p, lv, furos, escala, perdidos, caixas)
+    tudo = _uniao([_uniao(v) for v in lv.values()])
+    b = tudo.bounds()
+    x0, y0, x1, y1 = area_util(p)
+    fora = []
+    if b[0] < -1e-6 or b[1] < -1e-6 or b[2] > W + 1e-6 or b[3] > H + 1e-6:
+        fora.append("Parte do relevo passa da borda da placa e foi cortada.")
+    elif b[0] < x0 - .05 or b[2] > x1 + .05 or b[3] > y1 + .05:
+        fora.append("O relevo entra nas margens da placa.")
+    c.fora = fora
+    return c
 
 
 # ------------------------------------------------------------ sólidos
@@ -612,9 +763,16 @@ def _dims(man: m3.Manifold) -> list[float]:
 
 
 def calcular(img, sil, rotulos, partes, p: ParametrosPlaca, furos_circ=(), engrenagens=(),
-             progresso=lambda f, m: None, cancelado=lambda: False) -> ResultadoPlaca:
-    progresso(0.05, "Vetorizando o logo…")
-    c = contornos(img, sil, rotulos, partes, p, furos_circ, engrenagens, cancelado)
+             progresso=lambda f, m: None, cancelado=lambda: False, elementos=None,
+             desenhar_texto=None) -> ResultadoPlaca:
+    """elementos=None: fluxo antigo (logo encaixado sozinho, usado pelo MCP e pelos exemplos de referência).
+    Com elementos: placa de tamanho fixo e textos/logo posicionados (img/sil/rotulos/partes = None sem logo)."""
+    progresso(0.05, "Vetorizando…")
+    if elementos is None:
+        c = contornos(img, sil, rotulos, partes, p, furos_circ, engrenagens, cancelado)
+    else:
+        logo = (img, sil, rotulos, partes) if img is not None else None
+        c = contornos_layout(p, elementos, logo, desenhar_texto, cancelado)
     progresso(0.45, "Montando a placa…")
     unica = placa_unica(c, p)
     cor = placa_por_cor(c, p)
@@ -673,6 +831,7 @@ def calcular(img, sil, rotulos, partes, p: ParametrosPlaca, furos_circ=(), engre
     for pd in c.perdidos:
         avisos.append(f"A parte \"{pd['parte']}\" perdeu {pd['area_perdida_pct']:g}% da área na limpeza "
                       "(traços finos demais): engrosse ou aumente a peça.")
+    avisos += c.fora
     ppm = 1 / c.escala
     if ppm < 5:
         avisos.append(f"A imagem tem só {ppm:.1f} pixels por milímetro (menos de 5 deixa os contornos "
@@ -689,7 +848,8 @@ def calcular(img, sil, rotulos, partes, p: ParametrosPlaca, furos_circ=(), engre
                      tombamento_graus=tomba, interferencia_mm3=None if inter is None else round(inter, 3),
                      problemas=prob_sup) if p.gerar_suporte else None,
         parametros=p.para_dict(),
-        partes=[pt.para_dict() for pt in partes],
+        partes=[pt.para_dict() for pt in (partes or [])],
+        elementos=None if elementos is None else [e.para_dict() for e in elementos],
     )
     progresso(0.9, "Pronto para gravar.")
     return ResultadoPlaca(c, unica, cor, sup, mont, prof, tomba, info, problemas, avisos, prob_sup)
@@ -916,7 +1076,8 @@ def sugerir_partes(img: np.ndarray, sil: np.ndarray) -> tuple[np.ndarray, list[P
     for k, g in enumerate(grupos, start=1):
         m = tmp == k
         ys, xs = np.where(m)
-        info.append(dict(m=m, texto=texto[k - 1], y=ys.min(), x=xs.min(), w=xs.max() - xs.min() + 1,
+        info.append(dict(m=m, texto=texto[k - 1] and (xs.max() - xs.min()) > 1.5 * (ys.max() - ys.min()),
+                         y=ys.min(), x=xs.min(), w=xs.max() - xs.min() + 1,
                          letra=altura_tipica_letra_px(m), area=len(ys)))
     final = info
     final.sort(key=lambda d: (d["y"], d["x"]))
@@ -1097,33 +1258,39 @@ def resumo_texto(res: ResultadoPlaca) -> str:
 
 
 # ------------------------------------------------------------ projeto (.placalogo)
-VERSAO_PROJETO = 1
+VERSAO_PROJETO = 2       # 2: placa de tamanho fixo com elementos (textos e logo opcional)
 
 
 @dataclass
 class ProjetoPlaca:
-    logo_bytes: bytes
+    logo_bytes: bytes | None
     logo_nome: str
-    rotulos: np.ndarray          # int32, mesmo tamanho da imagem carregada (já reduzida)
+    rotulos: np.ndarray | None   # int32, mesmo tamanho da imagem carregada (já reduzida)
     partes: list
     parametros: ParametrosPlaca
     nome_saida: str = ""
     pasta_saida: str = ""
+    elementos: list | None = None    # None = projeto da versão 1 (logo encaixado sozinho)
 
 
 def salvar_projeto(caminho: str, pr: ProjetoPlaca) -> None:
     import zipfile
-    if pr.rotulos.max() > 65535:
-        raise ErroPlaca("Partes demais para salvar.")
-    ok, png = cv2.imencode(".png", pr.rotulos.astype(np.uint16))
-    meta = dict(versao=VERSAO_PROJETO, tipo="placa_de_logo", logo_nome=pr.logo_nome, nome_saida=pr.nome_saida,
-                pasta_saida=pr.pasta_saida, partes=[pt.para_dict() for pt in pr.partes],
-                parametros=pr.parametros.para_dict())
+    meta = dict(versao=VERSAO_PROJETO, tipo="placa_de_logo", logo_nome=pr.logo_nome if pr.logo_bytes else "",
+                nome_saida=pr.nome_saida, pasta_saida=pr.pasta_saida,
+                partes=[pt.para_dict() for pt in pr.partes] if pr.logo_bytes else [],
+                parametros=pr.parametros.para_dict(),
+                elementos=[e.para_dict() for e in (pr.elementos or [])])
+    png = None
+    if pr.logo_bytes:
+        if pr.rotulos.max() > 65535:
+            raise ErroPlaca("Partes demais para salvar.")
+        png = cv2.imencode(".png", pr.rotulos.astype(np.uint16))[1]
     tmp = caminho + ".parcial"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("projeto.json", json.dumps(meta, ensure_ascii=False, indent=2))
-        z.writestr("logo" + (os.path.splitext(pr.logo_nome)[1] or ".png"), pr.logo_bytes)
-        z.writestr("partes.png", png.tobytes())
+        if pr.logo_bytes:
+            z.writestr("logo" + (os.path.splitext(pr.logo_nome)[1] or ".png"), pr.logo_bytes)
+            z.writestr("partes.png", png.tobytes())
     os.replace(tmp, caminho)
 
 
@@ -1131,13 +1298,46 @@ def abrir_projeto(caminho: str) -> ProjetoPlaca:
     import zipfile
     with zipfile.ZipFile(caminho) as z:
         meta = json.loads(z.read("projeto.json").decode("utf-8"))
-        nome_logo = next(n for n in z.namelist() if n.startswith("logo"))
-        logo = z.read(nome_logo)
-        rot = cv2.imdecode(np.frombuffer(z.read("partes.png"), np.uint8), cv2.IMREAD_UNCHANGED).astype(np.int32)
-    return ProjetoPlaca(logo, meta.get("logo_nome", nome_logo), rot,
+        nomes = [n for n in z.namelist() if n.startswith("logo")]
+        logo = z.read(nomes[0]) if nomes else None
+        rot = None
+        if logo is not None and "partes.png" in z.namelist():
+            rot = cv2.imdecode(np.frombuffer(z.read("partes.png"), np.uint8), cv2.IMREAD_UNCHANGED).astype(np.int32)
+    elementos = None
+    if meta.get("versao", 1) >= 2:
+        elementos = [Elemento.de_dict(d) for d in meta.get("elementos", [])]
+    return ProjetoPlaca(logo, meta.get("logo_nome", nomes[0] if nomes else ""), rot,
                         [Parte.de_dict(d) for d in meta.get("partes", [])],
                         ParametrosPlaca.de_dict(meta.get("parametros", {})),
-                        meta.get("nome_saida", ""), meta.get("pasta_saida", ""))
+                        meta.get("nome_saida", ""), meta.get("pasta_saida", ""), elementos)
+
+
+def converter_v1(p: ParametrosPlaca, sil, rotulos, partes, mascara_texto=None) -> list:
+    """Projeto da versão 1 -> elementos: o logo encaixado como antes (altura automática vira fixa) e o
+    texto extra vira um elemento texto abaixo do logo. Altera p.altura quando era automática."""
+    els = []
+    cx = caixa_logo_px(sil, rotulos, partes) if sil is not None else None
+    if cx is not None:
+        if not p.altura:
+            p.altura = altura_automatica(cx, p)
+        els.append(encaixar_logo(Elemento(1, "logo"), cx, p))
+    elif not p.altura:
+        p.altura = 100.0
+    if p.texto_extra:
+        alt = p.texto_altura
+        if els:
+            lg = els[0]
+            bw, bh = cx[2] - cx[0], cx[3] - cx[1]
+            h_logo = lg.largura * bh / bw
+            p.altura = round(p.altura + 1.6 * alt, 2)
+            lg.y += 1.6 * alt
+            y = lg.y - h_logo / 2 - 0.6 * alt - alt / 2
+        else:
+            y = p.margem_inferior + alt / 2
+        els.append(Elemento(2, "texto", p.largura / 2, round(y, 2), texto=p.texto_extra, fonte=p.texto_fonte,
+                            negrito=p.texto_negrito, altura_letra=alt, nivel="low"))
+        p.texto_extra = ""
+    return els
 
 
 # ------------------------------------------------------------ uso sem tela (MCP / linha de comando)

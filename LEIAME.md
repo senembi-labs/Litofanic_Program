@@ -1,4 +1,4 @@
-# Litofania Senembi — programa de Windows (versão 0.3.0)
+# Litofania Senembi — programa de Windows (versão 0.4.0)
 
 Transforma uma foto em litofania pronta para imprimir (STL binário, mm) e, desde a 0.3.0, um logo em
 **placa de logo** de 2 ou 3 cores com suporte. Funciona sem internet: as fotos e os logos dos clientes não
@@ -58,29 +58,24 @@ Painel de mesa com o logo em relevo, impresso em 2 ou 3 cores trocando o filamen
 separado inclinado a 60°. Pedido: `PROMPT_placa_de_logo_easy_litofanic.md` (Drive, 110206); geometria igual a
 `referencia/placa_logo.py`, reescrita só com manifold3d (Clipper2) e OpenCV em `litofania/nucleo/placa_logo.py`.
 
-1. Aba **Placa de logo** → **Abrir logo** (PNG, JPG, WEBP; ou arraste o arquivo).
-2. **Fundo**: automático (transparência; sem transparência, a cor das bordas, inclusive dentro das letras),
-   só transparência, ou uma cor escolhida clicando na imagem, com tolerância. Em rosa: o que foi removido.
-3. **Partes do logo**: sugestão automática por linha de texto e por cor (maior linha de texto em Destaque
-   alto; desenho, linhas menores e slogan em Relevo). Clique numa parte (Ctrl soma) e escolha a opção:
+Fluxo (desde 0.4.0): **1. Placa** (largura × altura fixas, cores, suporte) → **2. Textos** → **3. Logo** (opcional).
 
-   | Opção | Topo | Cor |
-   |---|---|---|
-   | Destaque alto | 7,2 mm | 3 |
-   | Destaque | 6,4 mm | 3 |
-   | Relevo | 5,6 mm | 2 |
-   | Mostrar a base | 4,0 mm (recorta o relevo em volta, qualquer forma) | 1 |
-   | Ignorar | fora do desenho e do cálculo do tamanho | – |
-
-   Juntar, Dividir (retângulo), Por cor, Renomear e Sugerir de novo. Roda do mouse = zoom no cursor,
-   botão direito = mover. Texto pequeno (letras até ~4 mm) é engrossado 0,2 mm por lado (desligável).
-4. **Texto extra** (opcional): uma linha abaixo do logo, com fonte do Windows e altura em mm.
-5. **Medidas**: largura (240), altura (automática ou fixa: o logo diminui e centraliza, nunca distorce),
-   3 ou 2 cores (com 2, todo relevo vai para 5,6 mm), gerar suporte. Em Avançado: margens (7 / 9,5),
-   raio (5), folga do rasgo (0,15), alturas dos níveis (aviso se não forem múltiplas de 0,16 e 0,20) e mesa
-   (260 × 260, só aviso). Cores na tela servem só para a prévia.
-6. Abas **Frente** e **3D** (montada no suporte): feitas dos mesmos contornos do STL.
-7. **Exportar STL…**: já vem com a pasta padrão `Documentos\Placas de logo`; troque a pasta e o nome na hora.
+1. Confira largura e altura da placa (padrão 240 × 100), 3 ou 2 cores e "Gerar suporte". Em Avançado:
+   margens (7 / 9,5), raio, folga do rasgo, alturas dos níveis (aviso se não forem múltiplas de 0,16 e 0,20),
+   mesa (260 × 260, só aviso) e engrossar texto pequeno (letras até 4 mm).
+2. **+ Texto**: cada texto tem fonte, negrito, altura das letras (altura da tinta da linha, em mm), opção
+   (Destaque alto 7,2 / Destaque 6,4 / Relevo 5,6) e posição. Na aba **Placa**, arraste para mover; o
+   quadrado verde do canto ou a roda do mouse mudam o tamanho; setas movem 0,5 mm (Shift: 5 mm); Delete
+   apaga; guia azul no centro. A faixa de baixo (encaixe no suporte) não pode ter relevo.
+3. **Abrir logo** (PNG, JPG, WEBP), ou deixe **Sem logo**. O logo entra encaixado acima dos textos e se
+   move/redimensiona como os textos (nunca distorce). Na aba **Partes do logo**:
+   - Fundo: automático (transparência; sem ela, a cor das bordas, inclusive dentro das letras), só
+     transparência, ou cor escolhida clicando na imagem, com tolerância. Em rosa: o que foi removido.
+   - Partes: sugestão por linha de texto e por cor. Opções: Destaque alto, Destaque, Relevo, Mostrar a base
+     (recorta o relevo em volta, qualquer forma) e Ignorar. Juntar, Dividir (retângulo), Por cor, Renomear,
+     Sugerir de novo; roda = zoom, botão direito = mover.
+4. Abas **Frente** e **3D** (montada no suporte): feitas dos mesmos contornos do STL.
+5. **Exportar STL…**: já vem com a pasta padrão `Documentos\Placas de logo`; troque a pasta e o nome na hora.
 
 Pasta exportada: `placa_<nome>.stl`, `suporte_<nome>.stl`, `por_cor/placa_<nome>_cor1_base.stl`,
 `_cor2.stl`, `_cor3.stl` (só com 3 cores; mesma origem, cores 2 e 3 na altura em que ficam na placa),
@@ -89,7 +84,8 @@ arquivos por cor fechados, soma dos volumes por cor = volume da placa (±0,1%), 
 suporte (< 0,5 mm³). Recusa: nenhuma parte com relevo, margem inferior < 9 mm; sem suporte estável até 160 mm
 de profundidade pergunta se exporta só a placa. Avisos: mesa, parte que perdeu > 10% da área, < 5 px/mm.
 
-**Salvar projeto** na aba grava um `.placalogo` (logo, partes, opções e medidas).
+**Salvar projeto** na aba grava um `.placalogo` (versão 2: medidas, textos e logo com posição; o logo e as
+partes só se houver logo). Projetos da 0.3.0 abrem convertidos.
 
 ## Usar pelo Claude (MCP local)
 

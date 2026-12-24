@@ -23,7 +23,13 @@ def test_aba_placa_calcula(app):
     j = JanelaPrincipal()
     j.modos.setCurrentWidget(j.placa)
     assert j.a_abrir.text() == "Abrir logo"
-    j.placa.abrir_arquivo(LOGO)
+    a = j.placa
+    a._novo_texto()
+    a.e_texto.setText("Adega do Zé")
+    a._editou_texto()
+    assert [e.tipo for e in a.elementos] == ["texto"]
+    a.abrir_arquivo(LOGO)
+    assert [e.tipo for e in a.elementos] == ["texto", "logo"]
     t = time.time()
     while time.time() - t < 60 and (j.placa.res is None or j.placa._timer.isActive()):
         app.processEvents()

@@ -318,3 +318,80 @@ def test_projeto_guarda_partes_e_medidas(tmp_path):
     assert pr.logo_bytes == dados and np.array_equal(pr.rotulos, rot)
     assert pr.partes[0].nome == "Ícone" and pr.partes[0].nivel == "mid"
     assert pr.parametros == p and pr.nome_saida == "Saída"
+
+
+# ------------------------------------------------------------ fluxo novo (0.4.0): placa fixa + textos + logo opcional
+def test_placa_so_com_texto():
+    p = pl.ParametrosPlaca(altura=100)
+    els = [pl.Elemento(1, "texto", 120, 60, texto="Adega do Zé", fonte="DejaVuSans-Bold.ttf", altura_letra=20,
+                       nivel="top"),
+           pl.Elemento(2, "texto", 120, 25, texto="desde 1998", fonte="DejaVuSans.ttf", altura_letra=8, nivel="low")]
+    r = pl.calcular(None, None, None, None, p, elementos=els)
+    assert r.ok and r.info["pecas"]["placa"]["mm"] == pytest.approx([240, 100, 7.2], abs=.01)
+    b = r.contornos.top.bounds()
+    assert b[3] - b[1] == pytest.approx(20, abs=.6)                  # altura da tinta = altura_letra
+    assert (b[0] + b[2]) / 2 == pytest.approx(120, abs=.3) and (b[1] + b[3]) / 2 == pytest.approx(60, abs=.3)
+    assert set(r.por_cor) == {"cor1_base", "cor2", "cor3"}
+    assert r.info["elementos"][0]["texto"] == "Adega do Zé"
+
+
+def test_logo_posicionado_e_redimensionado():
+    img = imagem("seu_logo_arte.png")
+    sil = pl.silhueta(img, None)
+    rot, partes = pl.sugerir_partes(img, sil)
+    p = pl.ParametrosPlaca(largura=200, altura=150)
+    cx = pl.caixa_logo_px(sil, rot, partes)
+    lg = pl.Elemento(1, "logo", x=90, y=80, largura=120)
+    r = pl.calcular(img, sil, rot, partes, p, elementos=[lg])
+    b = r.contornos.low.bounds()
+    assert b[2] - b[0] == pytest.approx(120, abs=.5)
+    assert b[3] - b[1] == pytest.approx(120 * (cx[3] - cx[1]) / (cx[2] - cx[0]), abs=.5)   # sem distorcer
+    assert ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) == pytest.approx((90, 80), abs=.5)
+    assert r.info["pecas"]["placa"]["mm"][:2] == pytest.approx([200, 150], abs=.01)
+
+
+def test_elemento_fora_da_placa_avisa_e_corta():
+    p = pl.ParametrosPlaca(altura=80)
+    els = [pl.Elemento(1, "texto", 230, 40, texto="BORDA", fonte="DejaVuSans-Bold.ttf", altura_letra=15)]
+    r = pl.calcular(None, None, None, None, p, elementos=els)
+    assert r.ok and any("borda" in a for a in r.avisos)
+    assert r.contornos.top.bounds()[2] <= 240 + 1e-6
+
+
+def test_texto_na_faixa_do_suporte_e_recusado():
+    p = pl.ParametrosPlaca(altura=80)
+    els = [pl.Elemento(1, "texto", 120, 6, texto="baixo", fonte="DejaVuSans-Bold.ttf", altura_letra=6)]
+    r = pl.calcular(None, None, None, None, p, elementos=els)
+    assert not r.ok and any("bateria no suporte" in x for x in r.problemas)
+
+
+def test_sem_texto_nem_logo_e_recusado():
+    with pytest.raises(pl.ErroPlaca, match="não tem relevo"):
+        pl.calcular(None, None, None, None, pl.ParametrosPlaca(altura=80),
+                    elementos=[pl.Elemento(1, "texto", 120, 40, texto="  ")])
+
+
+def test_projeto_v2_sem_logo(tmp_path):
+    p = pl.ParametrosPlaca(altura=120, cores=2)
+    els = [pl.Elemento(1, "texto", 100, 50, texto="Ação", altura_letra=10, nivel="low")]
+    c = str(tmp_path / "só texto.placalogo")
+    pl.salvar_projeto(c, pl.ProjetoPlaca(None, "", None, [], p, "x", "", els))
+    pr = pl.abrir_projeto(c)
+    assert pr.logo_bytes is None and pr.elementos == els and pr.parametros == p
+
+
+def test_projeto_v1_converte_para_elementos():
+    img = imagem("seu_logo_arte.png")
+    sil = pl.silhueta(img, None)
+    rot, partes = pl.sugerir_partes(img, sil)
+    antigo = pl.calcular(img, sil, rot, partes, pl.ParametrosPlaca())        # fluxo 0.3.0
+    p = pl.ParametrosPlaca()
+    els = pl.converter_v1(p, sil, rot, partes)
+    novo = pl.calcular(img, sil, rot, partes, p, elementos=els)
+    assert p.altura == pytest.approx(antigo.contornos.H, abs=.01)
+    assert novo.info["pecas"]["placa"]["cm3"] == pytest.approx(antigo.info["pecas"]["placa"]["cm3"], rel=1e-3)
+    p2 = pl.ParametrosPlaca(texto_extra="Ação", texto_fonte="DejaVuSans-Bold.ttf")
+    els2 = pl.converter_v1(p2, sil, rot, partes)
+    assert [e.tipo for e in els2] == ["logo", "texto"] and p2.altura > p.altura and not p2.texto_extra
+    r = pl.calcular(img, sil, rot, partes, p2, elementos=els2)
+    assert r.ok
