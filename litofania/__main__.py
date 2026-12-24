@@ -37,6 +37,10 @@ def main():
     app.setApplicationName(NOME_APP)
     app.setOrganizationName("Senembi")
     app.setStyle("Fusion")
+    from PySide6.QtGui import QIcon
+    icone = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recursos", "icone.png")
+    if os.path.exists(icone):
+        app.setWindowIcon(QIcon(icone))
     j = JanelaPrincipal()
     j.show()
     if len(sys.argv) > 1:

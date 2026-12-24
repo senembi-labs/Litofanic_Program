@@ -2,7 +2,7 @@
 ; Gerar: depois do PyInstaller, rodar  "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" instalador\litofania.iss
 #define Versao GetEnv("LITOFANIA_VERSAO")
 #if Versao == ""
-  #define Versao "0.4.0"
+  #define Versao "0.4.1"
 #endif
 
 [Setup]
@@ -23,6 +23,7 @@ OutputBaseFilename=LitofaniaSenembi-{#Versao}-instalador
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\litofania\recursos\icone.ico
 ChangesAssociations=yes
 UninstallDisplayIcon={app}\LitofaniaSenembi.exe
 CloseApplications=force

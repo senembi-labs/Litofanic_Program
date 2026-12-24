@@ -5,7 +5,7 @@ block_cipher = None
 a = Analysis(
     ["iniciar.py"],
     pathex=["."],
-    datas=[],
+    datas=[("litofania/recursos/icone.png", "litofania/recursos")],
     hiddenimports=[],
     excludes=["tkinter", "matplotlib", "trimesh", "shapely", "pytest",
               "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtWebEngineCore",
@@ -18,7 +18,7 @@ exe = EXE(
     exclude_binaries=True,
     name="LitofaniaSenembi",
     console=False,
-    icon="litofania/recursos/icone.ico" if __import__("os").path.exists("litofania/recursos/icone.ico") else None,
+    icon="litofania/recursos/icone.ico",
 )
 # servidor MCP para o Claude Desktop (console, sem Qt)
 b = Analysis(
@@ -35,6 +35,7 @@ exe_b = EXE(
     exclude_binaries=True,
     name="LitofaniaSenembi-mcp",
     console=True,
+    icon="litofania/recursos/icone.ico",
 )
 coll = COLLECT(exe, a.binaries, a.datas, exe_b, b.binaries, b.datas, strip=False, upx=False,
                name="LitofaniaSenembi")
