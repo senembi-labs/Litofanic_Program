@@ -64,21 +64,38 @@ class Resultado:
     problemas_suporte: list[str] = field(default_factory=list)
 
 
-def _gravar_atomico(malha, caminho, nome, cb):
+def _gravar_atomico(malha, caminho, nome, cb, adiar: list | None = None):
+    """Grava em .parcial e troca pelo nome final. Com `adiar`, só grava o .parcial e guarda o par
+    (parcial, final) na lista, para trocar tudo de uma vez no fim (exportação tudo ou nada)."""
     tmp = caminho + ".parcial"
     try:
         gravar_stl(malha, tmp, nome, cb)
-        os.replace(tmp, caminho)
+        if adiar is None:
+            os.replace(tmp, caminho)
+        else:
+            adiar.append((tmp, caminho))
     except BaseException:
         if os.path.exists(tmp):
             os.remove(tmp)
         raise
 
 
+def _descartar(pendentes: list):
+    for tmp, _ in pendentes:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
 def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nome: str,
-             foto_origem: str = "", progresso=lambda f, msg: None, cancelado=lambda: False) -> Resultado:
+             foto_origem: str = "", progresso=lambda f, msg: None, cancelado=lambda: False,
+             modelo_de_negocio: str = "") -> Resultado:
     """Gera, verifica e grava. Litofania reprovada: nada é gravado.
-    Suporte reprovado ou impossível: a litofania é gravada e o suporte não, com o motivo."""
+    Suporte reprovado ou impossível: a litofania é gravada e o suporte não, com o motivo.
+    Com `modelo_de_negocio` (botão "Gerar modelo de negócio"): tudo ou nada. Se qualquer peça falhar,
+    nenhum arquivo é gravado."""
+    tudo_ou_nada = bool(modelo_de_negocio)
     erros = p.erros()
     if erros:
         raise ErroExportacao("Medidas inválidas:\n- " + "\n- ".join(erros))
@@ -117,6 +134,14 @@ def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nom
             ver_sup = sup.verificar_suporte(p, pecas, malha)
             problemas_sup = list(ver_sup.problemas)
             checar()
+    if tudo_ou_nada:
+        faltam = [x for x in ("base", "refletor", "tampa") if x not in marcadas]
+        if faltam:
+            problemas_sup.append("O modelo de negócio exige base, refletor e tampa (faltou: "
+                                 + ", ".join(faltam) + ").")
+        if problemas_sup:
+            raise ErroExportacao("Nenhum arquivo foi gravado: o modelo de negócio só sai com as 4 peças "
+                                 "aprovadas.\n- " + "\n- ".join(problemas_sup))
 
     os.makedirs(pasta, exist_ok=True)
     caminho_stl = os.path.join(pasta, f"litofania_{n}.stl")
@@ -125,22 +150,38 @@ def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nom
     def cb_lito(f):
         checar()
         progresso(0.35 + 0.45 * f, "Gravando a litofania…")
-    _gravar_atomico(malha, caminho_stl, n, cb_lito)
-    arquivos = [caminho_stl]
+    pendentes: list | None = [] if tudo_ou_nada else None
+    try:
+        _gravar_atomico(malha, caminho_stl, n, cb_lito, pendentes)
+        arquivos = [caminho_stl]
 
-    gravou_sup = False
-    if pecas is not None and not problemas_sup:
-        for i, nome_peca in enumerate(marcadas):
-            checar()
-            progresso(0.82 + 0.03 * i, f"Gravando {nome_peca}…")
-            caminho = os.path.join(pasta, f"{nome_peca}_{n}.stl")
-            _gravar_atomico(sup.malha_de(getattr(pecas, nome_peca)), caminho, f"{nome_peca} {n}", None)
-            arquivos.append(caminho)
-        gravou_sup = True
+        gravou_sup = False
+        if pecas is not None and not problemas_sup:
+            for i, nome_peca in enumerate(marcadas):
+                checar()
+                progresso(0.82 + 0.03 * i, f"Gravando {nome_peca}…")
+                caminho = os.path.join(pasta, f"{nome_peca}_{n}.stl")
+                _gravar_atomico(sup.malha_de(getattr(pecas, nome_peca)), caminho, f"{nome_peca} {n}", None,
+                                pendentes)
+                arquivos.append(caminho)
+            gravou_sup = True
+    except BaseException:
+        if pendentes:
+            _descartar(pendentes)
+        raise
 
     progresso(0.92, "Gravando a prévia…")
     caminho_prev = os.path.join(pasta, f"previa_luz_{n}.png")
-    gravar_png(caminho_prev, previa_luz_bgr(mapa.T, p))
+    try:
+        if pendentes is None:
+            gravar_png(caminho_prev, previa_luz_bgr(mapa.T, p))
+        else:
+            gravar_png(caminho_prev + ".parcial.png", previa_luz_bgr(mapa.T, p))
+            pendentes.append((caminho_prev + ".parcial.png", caminho_prev))
+    except BaseException:
+        if pendentes:
+            _descartar(pendentes)
+        raise
     arquivos.append(caminho_prev)
 
     avisos = list(mapa.avisos)
@@ -171,6 +212,8 @@ def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nom
         "avisos": avisos,
         "simulacao_luz": f"exp(-k·(T - T_min)), k = {p.k_luz:g}/mm (estimativa, não medida)",
     }
+    if modelo_de_negocio:
+        info["modelo_de_negocio"] = modelo_de_negocio
     if p.formato == CURVA:
         c = sup.cotas(p)
         info["suporte"] = {
@@ -181,14 +224,27 @@ def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nom
             "faixa_da_imagem_coberta_pela_tampa_mm": round(sup.faixa_coberta_pela_tampa(p), 2),
             "cotas_mm": {k: round(getattr(c, k), 3) for k in ("r_ext", "r_int", "r_cav", "y_ref", "x_ref",
                                                              "y_fundo", "y_cav", "prof", "z_lito")},
+            "interruptor_x_mm": sup.posicao_interruptor(p) if p.sup_interruptor else None,
             "verificacao": ver_sup.para_dict() if ver_sup else None,
             "problemas": problemas_sup,
             "posicao_de_impressao": "base em pé; refletor deitado; tampa com a janela na mesa "
                                     "(para montar, girar a tampa 180° em torno de Y)",
         }
     caminho_info = os.path.join(pasta, f"info_{n}.json")
-    with open(caminho_info, "w", encoding="utf-8") as f:
-        json.dump(info, f, indent=2, ensure_ascii=False)
+    try:
+        destino = caminho_info if pendentes is None else caminho_info + ".parcial"
+        with open(destino, "w", encoding="utf-8") as f:
+            json.dump(info, f, indent=2, ensure_ascii=False)
+        if pendentes is not None:
+            pendentes.append((destino, caminho_info))
+            checar()
+            for tmp, final in pendentes:      # tudo aprovado e gravado: troca todos os nomes de uma vez
+                os.replace(tmp, final)
+            pendentes.clear()
+    except BaseException:
+        if pendentes:
+            _descartar(pendentes)
+        raise
     arquivos.append(caminho_info)
     progresso(1.0, "Pronto.")
     return Resultado(pasta, arquivos, info, avisos, gravou_sup, problemas_sup)

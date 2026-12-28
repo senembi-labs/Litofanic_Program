@@ -52,6 +52,19 @@ Avisos: faixa do topo da imagem coberta pela tampa (sombreada na prévia e no re
 (ângulo < 10°, estimativa pelo centro de massa com o mesmo material em todas as peças).
 Código: `litofania/nucleo/suporte.py`.
 
+### Furo do botão liga/desliga e "Gerar modelo de negócio" (desde 0.5.0)
+
+Em Suporte › Avançado, **Furo para o botão liga/desliga** (desmarcada por padrão) abre na base o furo de um
+botão de gangorra com moldura 21 × 15: entra por trás, do lado direito, o mais perto possível da ponta.
+Furo 19,2 × 13,2 com chapa de 1,6 mm para as travas e alívio por baixo do rasgo da litofania (parede da
+frente de 2 mm). Recusado quando a base é mais baixa que encaixe + 18 mm ou quando o botão bateria no LED.
+
+O botão **Gerar modelo de negócio** (acima de "Exportar…") aplica as medidas do produto 100112 Luminária de
+Litofania (imagem 135 × 90, base com botão, refletor e tampa; constante em `litofania/nucleo/modelos.py`)
+e exporta as 4 peças. Brilho, contraste, gama, k e o recorte ficam como estavam; se a proporção da área útil
+mudar mais de 0,1 %, ele aplica as medidas, ajusta o recorte e pede para conferir antes do próximo clique.
+Tudo ou nada: se qualquer peça falhar, nenhum arquivo é gravado. O info recebe `modelo_de_negocio`.
+
 ## Placa de logo (desde 0.3.0)
 
 Painel de mesa com o logo em relevo, impresso em 2 ou 3 cores trocando o filamento por altura, e um suporte

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
 
 from .. import NOME_APP, __version__
 from .. import atualizador
+from ..nucleo import modelos
 from ..nucleo import projeto as projeto_mod
 from ..nucleo import suporte as sup
 from ..nucleo.exportar import ErroExportacao, arquivos_saida, exportar, nome_seguro, pecas_marcadas
@@ -31,15 +32,16 @@ class TrabalhoExportar(QObject):
     terminou = Signal(object)
     falhou = Signal(str)
 
-    def __init__(self, args):
+    def __init__(self, args, kwargs=None):
         super().__init__()
         self.args = args
+        self.kwargs = kwargs or {}
         self.cancelar = False
 
     def rodar(self):
         try:
             res = exportar(*self.args, progresso=lambda f, m: self.progresso.emit(int(f * 1000), m),
-                           cancelado=lambda: self.cancelar)
+                           cancelado=lambda: self.cancelar, **self.kwargs)
             self.terminou.emit(res)
         except InterruptedError:
             self.falhou.emit("__cancelado__")
@@ -90,6 +92,8 @@ class JanelaPrincipal(QMainWindow):
         self.caminho_projeto = ""
         self._thread: QThread | None = None
         self._carregando = False
+        self._manter_recorte = False
+        self._modelo_pendente: str | None = None
 
         self._montar_acoes()
         self._montar_tela()
@@ -289,6 +293,10 @@ class JanelaPrincipal(QMainWindow):
         fa.addRow("Espessura do refletor", self.s_esp_refl)
         fa.addRow("Saída do cabo, largura", self.s_cabo_l)
         fa.addRow("Saída do cabo, altura", self.s_cabo_a)
+        self.c_interruptor = QCheckBox("Furo para o botão liga/desliga")
+        self.c_interruptor.setToolTip("Botão de gangorra com moldura de 21 × 15 mm, entrando por trás da base, "
+                                      "do lado direito, o mais perto possível da ponta.")
+        fa.addRow(self.c_interruptor)
         self.w_avancado.setVisible(False)
         self.b_avancado.toggled.connect(lambda v: (self.w_avancado.setVisible(v),
                                                    self.b_avancado.setText(("▾" if v else "▸") + " Avançado")))
@@ -300,6 +308,12 @@ class JanelaPrincipal(QMainWindow):
         self.estado.setTextFormat(Qt.TextFormat.RichText)
         ld.addWidget(self.estado)
         ld.addStretch(1)
+        self.b_modelo = QPushButton("Gerar modelo de negócio")
+        self.b_modelo.setMinimumHeight(36)
+        self.b_modelo.setToolTip(modelos.DICA_100112)
+        self.b_modelo.setEnabled(False)
+        self.b_modelo.clicked.connect(self.gerar_modelo_negocio)
+        ld.addWidget(self.b_modelo)
         self.b_exportar = QPushButton("Exportar…")
         self.b_exportar.setMinimumHeight(36)
         self.b_exportar.clicked.connect(self.exportar_dialogo)
@@ -324,7 +338,7 @@ class JanelaPrincipal(QMainWindow):
                   self.s_borda, self.s_faixa, self.s_mold_inf, self.s_passo, self.s_brilho, self.s_contraste,
                   self.s_gama, self.s_k, *self._spins_suporte().values()):
             s.valueChanged.connect(self._mudou_parametro)
-        for c in (self.c_faixa, self.c_base, self.c_refl, self.c_tampa):
+        for c in (self.c_faixa, self.c_base, self.c_refl, self.c_tampa, self.c_interruptor):
             c.toggled.connect(self._mudou_parametro)
         self.setAcceptDrops(True)
 
@@ -373,6 +387,7 @@ class JanelaPrincipal(QMainWindow):
         self.c_base.setChecked(p.sup_base)
         self.c_refl.setChecked(p.sup_refletor)
         self.c_tampa.setChecked(p.sup_tampa)
+        self.c_interruptor.setChecked(p.sup_interruptor)
         self._carregando = False
         self._ajustar_visibilidade()
 
@@ -385,6 +400,7 @@ class JanelaPrincipal(QMainWindow):
             passo=self.s_passo.value(), k_luz=self.s_k.value(), brilho=self.s_brilho.value(),
             contraste=self.s_contraste.value(), gama=self.s_gama.value(),
             sup_base=self.c_base.isChecked(), sup_refletor=self.c_refl.isChecked(), sup_tampa=self.c_tampa.isChecked(),
+            sup_interruptor=self.c_interruptor.isChecked(),
             **{k: sp.value() for k, sp in self._spins_suporte().items()})
 
     def _ajustar_visibilidade(self):
@@ -418,7 +434,8 @@ class JanelaPrincipal(QMainWindow):
         if self.cinza is not None and self.recorte_w.recorte and self.p.area_util[0] > 1 and self.p.area_util[1] > 1:
             if abs(self.p.proporcao - antigo) > 1e-9:
                 self.recorte_w.proporcao = self.p.proporcao
-                self.recorte_w.definir_recorte(self.recorte_w.recorte)
+                if not self._manter_recorte:
+                    self.recorte_w.definir_recorte(self.recorte_w.recorte)
         self._atualizar_estado()
         self._agendar()
 
@@ -593,6 +610,7 @@ class JanelaPrincipal(QMainWindow):
         self.recorte_w.update()
         pode = self.cinza is not None and not erros
         self.b_exportar.setEnabled(pode)
+        self.b_modelo.setEnabled(self.cinza is not None)
         self._acoes_do_modo()
 
     def _linhas_suporte(self) -> list[str]:
@@ -687,7 +705,60 @@ class JanelaPrincipal(QMainWindow):
                 return
         self._iniciar_exportacao(pasta)
 
-    def _iniciar_exportacao(self, pasta: str):
+    # ------------------------------------------------------------ modelo de negócio (0.4.3)
+    def _aplicar_medidas(self, novo: Parametros, manter_recorte: bool):
+        """Aplica um conjunto inteiro de medidas de uma vez, como "Voltar às medidas padrão"."""
+        self.p = novo
+        self._ler_parametros_na_tela()
+        self._manter_recorte = manter_recorte
+        try:
+            self._mudou_parametro()
+        finally:
+            self._manter_recorte = False
+
+    def _perguntar_sobrescrever(self, pasta: str, p: Parametros) -> bool:
+        existentes = [a for a in arquivos_saida(self.nome_saida, p) if os.path.exists(os.path.join(pasta, a))]
+        if not existentes:
+            return True
+        r = QMessageBox.question(self, "Sobrescrever?",
+                                 "Estes arquivos já existem e serão substituídos:\n\n" + "\n".join(existentes)
+                                 + f"\n\nPasta: {pasta}")
+        return r == QMessageBox.StandardButton.Yes
+
+    def gerar_modelo_negocio(self):
+        """Aplica as medidas do produto 100112 e exporta as 4 peças (tudo ou nada)."""
+        if self.cinza is None:
+            return
+        modelo = modelos.MODELO_100112
+        novo = modelo.aplicar(self.p)
+        pend = self._modelo_pendente
+        self._modelo_pendente = None
+        if pend is not None and self.p == novo:
+            pasta = pend          # segundo clique depois de conferir o recorte: exporta direto
+        else:
+            base = self.config.value("pasta_saida", "") or pasta_padrao_litofanias()
+            dlg = DialogoSalvarEm(self, f"Gerar modelo de negócio {modelo.codigo}", self.nome_saida or "foto",
+                                  base)
+            if dlg.exec() != DialogoSalvarEm.DialogCode.Accepted:
+                return            # cancelar não muda nada
+            self.nome_saida = dlg.nome()
+            self.config.setValue("pasta_saida", dlg.e_pasta.text().strip())
+            pasta = dlg.pasta_final()
+            if not modelos.mesma_proporcao(self.p, novo):
+                self._aplicar_medidas(novo, manter_recorte=False)
+                self._modelo_pendente = pasta
+                QMessageBox.information(
+                    self, "Confira o recorte",
+                    f"As medidas do produto {modelo.codigo} foram aplicadas e a proporção da imagem mudou, "
+                    "então o recorte foi ajustado.\n\nConfira o recorte na foto e clique de novo em "
+                    "\"Gerar modelo de negócio\" para exportar.")
+                return
+            self._aplicar_medidas(novo, manter_recorte=True)
+        if not self._perguntar_sobrescrever(pasta, self.p):
+            return
+        self._iniciar_exportacao(pasta, modelo.rotulo)
+
+    def _iniciar_exportacao(self, pasta: str, modelo_de_negocio: str = ""):
         mb = self.p.tamanho_stl_bytes / 1e6
         self._dlg = QProgressDialog(f"Gerando a peça (STL ≈ {mb:.0f} MB)…", "Cancelar", 0, 1000, self)
         self._dlg.setWindowTitle("Exportar")
@@ -699,7 +770,7 @@ class JanelaPrincipal(QMainWindow):
         args = (self.cinza, Recorte(**self.recorte_w.recorte.para_dict()), Parametros(**self.p.para_dict()),
                 pasta, self.nome_saida, self.foto_nome)
         self._thread = QThread(self)
-        self._trab = TrabalhoExportar(args)
+        self._trab = TrabalhoExportar(args, {"modelo_de_negocio": modelo_de_negocio} if modelo_de_negocio else None)
         self._trab.moveToThread(self._thread)
         self._thread.started.connect(self._trab.rodar)
         self._trab.progresso.connect(self._progresso)   # método do QObject da janela => chamada na thread da UI

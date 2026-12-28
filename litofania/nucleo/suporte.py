@@ -33,6 +33,19 @@ SEG_CIRCULO = 1024        # mesma resolução do script original (buffer 256 por
 SEG_CIRCULO_PREVIA = 160
 LIMITE_INTERFERENCIA_MM3 = 0.5
 
+# Botão liga/desliga (gangorra de painel, moldura 21 × 15), entra por trás da base no lado +X (0.4.3)
+INT_CORPO = (17.4, 12.7, 15.0)     # largura (X), altura (Z), profundidade (Y) do corpo
+INT_TERMINAIS = (14.0, 5.0, 22.0)  # largura, altura, profundidade final (começam a 15 mm)
+INT_FURO = (9.6, 3.0, 16.2)        # meia largura do furo, Z inferior, Z superior (furo 19,2 × 13,2)
+INT_TRAVA = 11.5                   # meia largura do rebaixo das travas
+INT_PLACA = 1.6                    # chapa que sobra para as travas
+INT_ALIVIO = (9.5, 2.0)            # meia largura e Z inferior do alívio
+INT_Z_CENTRO = 9.6
+INT_MARGEM = 0.5
+INT_PAREDE_FRENTE = 2.0
+INT_PASSO = 0.5
+INT_ALTURA_MIN = 18.0              # altura da base ≥ encaixe + 18
+
 
 # ------------------------------------------------------------ cotas
 @dataclass
@@ -63,6 +76,20 @@ def cotas(p: Parametros) -> Cotas:
     z_lito = p.sup_altura_base - p.sup_encaixe_base
     return Cotas(meio, r_ext, r_int, r_cav, r_ext + p.sup_folga + p.sup_parede, y_ref, x_ref, y_fundo, y_cav,
                  r_cav + y_cav, z_lito, z_lito + p.altura + TAMPA_TETO)
+
+
+def posicao_interruptor(p: Parametros) -> float | None:
+    """X do centro do botão, o mais perto possível da ponta; None se não couber."""
+    c = cotas(p)
+    r_al = c.r_fora - INT_PAREDE_FRENTE
+    limites = []
+    for larg, prof in ((INT_CORPO[0], INT_CORPO[2]), (INT_TERMINAIS[0], INT_TERMINAIS[2])):
+        y = c.y_fundo - prof - INT_MARGEM
+        if y <= -r_al:
+            return None
+        limites.append(math.sqrt(r_al ** 2 - y ** 2) - larg / 2 - INT_MARGEM)
+    x = math.floor(min(limites) / INT_PASSO + 1e-9) * INT_PASSO
+    return x if x > 0 else None
 
 
 def folga_led(p: Parametros) -> float:
@@ -123,6 +150,16 @@ def erros_suporte(p: Parametros) -> list[str]:
                  f"(sobrariam {folga_led(p):.2f} mm). Aumente o arco ou use um LED menor.")
     if p.sup_cabo_larg >= 2 * c.r_cav:
         e.append("A saída do cabo é mais larga que a cavidade.")
+    if p.sup_interruptor and p.sup_base:
+        if p.sup_altura_base < p.sup_encaixe_base + INT_ALTURA_MIN:
+            e.append(f"Com o furo do botão, a altura da base ({p.sup_altura_base:g} mm) precisa ser de pelo "
+                     f"menos {p.sup_encaixe_base + INT_ALTURA_MIN:g} mm (encaixe + {INT_ALTURA_MIN:g}).")
+        x = posicao_interruptor(p)
+        if x is None:
+            e.append("O botão liga/desliga não cabe na base: o arco é pequeno demais.")
+        elif x - INT_CORPO[0] / 2 < (p.sup_led + 1) / 2:
+            e.append(f"O botão liga/desliga bateria no LED: o corpo começa em X = {x - INT_CORPO[0] / 2:.1f} mm "
+                     f"e o assento do LED vai até {(p.sup_led + 1) / 2:g} mm. Aumente o arco ou use um LED menor.")
     return e
 
 
@@ -152,6 +189,9 @@ class Contornos:
     cavidade: m3.CrossSection
     assento_led: m3.CrossSection
     cabo: m3.CrossSection
+    int_furo: m3.CrossSection | None = None
+    int_travas: m3.CrossSection | None = None
+    int_alivio: m3.CrossSection | None = None
 
 
 def contornos(p: Parametros, seg: int = SEG_CIRCULO) -> Contornos:
@@ -168,7 +208,15 @@ def contornos(p: Parametros, seg: int = SEG_CIRCULO) -> Contornos:
     assento = _circulo((p.sup_led + 1) / 2, 128, 0.0, c.y_cav - c.prof / 2)
     w = p.sup_cabo_larg / 2
     cabo = _caixa(-w, c.y_cav - p.sup_cabo_larg, w, c.y_fundo + 1)
-    return Contornos(externo, rasgos, rasgo_lito, rasgo_ref, cavidade, assento, cabo)
+    k = Contornos(externo, rasgos, rasgo_lito, rasgo_ref, cavidade, assento, cabo)
+    x = posicao_interruptor(p) if p.sup_interruptor else None
+    if x is not None:
+        hw = INT_FURO[0]
+        k.int_furo = _caixa(x - hw, c.y_cav - 1, x + hw, c.y_fundo + 1)
+        k.int_travas = _caixa(x - INT_TRAVA, c.y_cav - 1, x + INT_TRAVA, c.y_fundo - INT_PLACA)
+        k.int_alivio = _circulo(c.r_fora - INT_PAREDE_FRENTE, seg) ^ _caixa(x - INT_ALIVIO[0], -500,
+                                                                            x + INT_ALIVIO[0], c.y_cav)
+    return k
 
 
 def _ext(cs: m3.CrossSection, z0: float, h: float) -> m3.Manifold:
@@ -199,6 +247,10 @@ def gerar_pecas(p: Parametros, seg: int = SEG_CIRCULO, todas: bool = False) -> P
         base -= _ext(k.rasgos, hb - p.sup_encaixe_base, p.sup_encaixe_base + 1)
         base -= _ext(k.cavidade + k.assento_led, PISO_BASE, hb)
         base -= _ext(k.cabo, Z_CABO, p.sup_cabo_alt)
+        if k.int_furo is not None:
+            z0, z1 = INT_FURO[1], INT_FURO[2]
+            base -= _ext(k.int_furo + k.int_travas, z0, z1 - z0)
+            base -= _ext(k.int_alivio, INT_ALIVIO[1], z1 - INT_ALIVIO[1])
         base_m = base
     if p.sup_refletor or todas:
         placa = _caixa(-c.x_ref, c.y_ref, c.x_ref, c.y_ref + p.sup_esp_refletor)
@@ -215,6 +267,26 @@ def gerar_pecas(p: Parametros, seg: int = SEG_CIRCULO, todas: bool = False) -> P
         # montada: gira 180° em torno de Y e encaixa no topo da litofania
         tampa_m = tampa.rotate((0, 180, 0)).translate((0, 0, c.altura_total))
     return Pecas(base, refl, tampa, base_m, refl_m, tampa_m, c)
+
+
+def volumes_interruptor(p: Parametros) -> dict[str, m3.Manifold]:
+    """Corpo e terminais do botão na posição montada (para conferir interferência)."""
+    x = posicao_interruptor(p)
+    if not p.sup_interruptor or x is None:
+        return {}
+    c = cotas(p)
+    out = {}
+    for nome, (larg, alt, p0, p1) in (("botao", (INT_CORPO[0], INT_CORPO[1], 0.0, INT_CORPO[2])),
+                                      ("terminais", (INT_TERMINAIS[0], INT_TERMINAIS[1], INT_CORPO[2],
+                                                     INT_TERMINAIS[2]))):
+        cs = _caixa(x - larg / 2, c.y_fundo - p1, x + larg / 2, c.y_fundo - p0)
+        out[nome] = _ext(cs, INT_Z_CENTRO - alt / 2, alt)
+    return out
+
+
+def volume_led(p: Parametros, c: Cotas) -> m3.Manifold:
+    """Placa do LED deitada no assento (2 mm de espessura, folgada para cima)."""
+    return _ext(_circulo(p.sup_led / 2, 128, 0.0, c.y_cav - c.prof / 2), PISO_BASE, 2.0)
 
 
 def envelope_litofania(p: Parametros, c: Cotas) -> m3.Manifold:
@@ -295,6 +367,16 @@ def verificar_suporte(p: Parametros, pc: Pecas, litofania: Malha | None = None) 
             inter[f"{a}_{b}"] = round(v, 4)
             if v >= LIMITE_INTERFERENCIA_MM3:
                 problemas.append(f"A {a} invade a {b} na montagem ({v:.2f} mm³).")
+    if pc.base_montada is not None:
+        led = volume_led(p, c)
+        for nome, vol in volumes_interruptor(p).items():
+            for alvo, man in (("base", pc.base_montada), ("led", led)):
+                v = (vol ^ man).volume()
+                inter[f"{nome}_{alvo}"] = round(v, 4)
+                if v >= LIMITE_INTERFERENCIA_MM3:
+                    oque = "o corpo do botão" if nome == "botao" else "os terminais do botão"
+                    problemas.append(f"Na montagem, {oque} invade{'m' if nome == 'terminais' else ''} "
+                                     f"{'a base' if alvo == 'base' else 'o LED'} ({v:.2f} mm³).")
 
     # centro de massa do conjunto montado (mesmo material em todas as peças)
     massas = []

@@ -40,6 +40,8 @@ class Parametros:
     sup_esp_refletor: float = 3.0
     sup_cabo_larg: float = 12.0
     sup_cabo_alt: float = 6.0
+    # ----- 0.4.3: furo para o botão liga/desliga na base; projetos antigos abrem sem o furo -----
+    sup_interruptor: bool = False
 
     # ----- grandezas derivadas -----
     @property
