@@ -21,7 +21,7 @@ from ..nucleo.exportar import ErroExportacao, arquivos_saida, exportar, nome_seg
 from ..nucleo.imagem import (FORMATOS_ACEITOS, ErroImagem, Recorte, abrir_bytes, ajustar_recorte,
                              aplicar_ajustes, mapa_espessura, previa_luz_bgr, recorte_maximo)
 from ..nucleo.malha import malha_reduzida
-from ..nucleo.parametros import CURVA, PLANA, Parametros
+from ..nucleo.parametros import CILINDRO, CURVA, ESFERA, NOMES_FORMATO, PLANA, Parametros
 from . import aba_placa
 from .aba_placa import AbaPlaca, DialogoSalvarEm
 from .widgets import ImagemWidget, RecorteWidget, Vista3D, qimage_bgr, qimage_rgb
@@ -195,8 +195,8 @@ class JanelaPrincipal(QMainWindow):
         ld = QVBoxLayout(dir_)
         ld.setContentsMargins(6, 6, 6, 6)
         self.formato = QComboBox()
-        self.formato.addItem("Luminária curva", CURVA)
-        self.formato.addItem("Placa plana", PLANA)
+        for fmt in (CURVA, PLANA, CILINDRO, ESFERA):
+            self.formato.addItem(NOMES_FORMATO[fmt], fmt)
         self.formato.currentIndexChanged.connect(self._mudou_formato)
         f0 = QFormLayout()
         f0.addRow("Formato", self.formato)
@@ -215,15 +215,21 @@ class JanelaPrincipal(QMainWindow):
         self.s_faixa = _spin(0, 60, 0.5, 2, " mm")
         self.s_mold_inf = _spin(0, 50, 0.5, 2, " mm")
         self.s_passo = _spin(0.05, 1.0, 0.05, 2, " mm")
+        self.s_diametro = _spin(20, 400, 1, 2, " mm")
+        self.s_furo = _spin(5, 380, 1, 2, " mm")
+        self.s_furo.setToolTip("Por onde entra a luz; a esfera fica apoiada nessa borda.")
         self.l_largura = QLabel("Comprimento do arco")
+        self.l_borda = QLabel("Moldura (laterais e topo)")
         self.l_abertura = QLabel("Abertura do arco")
         f.addRow(self.l_largura, self.s_largura)
+        f.addRow("Diâmetro externo", self.s_diametro)
         f.addRow("Altura", self.s_altura)
+        f.addRow("Abertura de baixo", self.s_furo)
         f.addRow(self.l_abertura, self.s_abertura)
         f.addRow("Espessura no claro", self.s_tmin)
         f.addRow("Espessura no escuro", self.s_tmax)
         f.addRow("Espessura da moldura", self.s_tmold)
-        f.addRow("Moldura (laterais e topo)", self.s_borda)
+        f.addRow(self.l_borda, self.s_borda)
         f.addRow(self.c_faixa)
         f.addRow("Faixa inferior", self.s_faixa)
         f.addRow("Moldura acima da faixa", self.s_mold_inf)
@@ -231,6 +237,7 @@ class JanelaPrincipal(QMainWindow):
         b = QPushButton("Voltar às medidas padrão")
         b.clicked.connect(self._medidas_padrao)
         f.addRow(b)
+        self.f_medidas = f
         ld.addWidget(g)
 
         g2 = QGroupBox("Ajustes da foto")
@@ -336,7 +343,7 @@ class JanelaPrincipal(QMainWindow):
 
         for s in (self.s_largura, self.s_altura, self.s_abertura, self.s_tmin, self.s_tmax, self.s_tmold,
                   self.s_borda, self.s_faixa, self.s_mold_inf, self.s_passo, self.s_brilho, self.s_contraste,
-                  self.s_gama, self.s_k, *self._spins_suporte().values()):
+                  self.s_gama, self.s_k, self.s_diametro, self.s_furo, *self._spins_suporte().values()):
             s.valueChanged.connect(self._mudou_parametro)
         for c in (self.c_faixa, self.c_base, self.c_refl, self.c_tampa, self.c_interruptor):
             c.toggled.connect(self._mudou_parametro)
@@ -373,13 +380,13 @@ class JanelaPrincipal(QMainWindow):
     def _ler_parametros_na_tela(self):
         self._carregando = True
         p = self.p
-        self.formato.setCurrentIndex(0 if p.formato == CURVA else 1)
+        self.formato.setCurrentIndex(max(0, self.formato.findData(p.formato)))
         for s, v in ((self.s_largura, p.largura), (self.s_altura, p.altura), (self.s_abertura, p.abertura_graus),
                      (self.s_tmin, p.t_min), (self.s_tmax, p.t_max), (self.s_tmold, p.t_moldura),
                      (self.s_borda, p.borda), (self.s_faixa, p.faixa_inferior),
                      (self.s_mold_inf, p.moldura_inferior), (self.s_passo, p.passo),
                      (self.s_brilho, p.brilho), (self.s_contraste, p.contraste), (self.s_gama, p.gama),
-                     (self.s_k, p.k_luz)):
+                     (self.s_k, p.k_luz), (self.s_diametro, p.diametro), (self.s_furo, p.furo_base)):
             s.setValue(v)
         self.c_faixa.setChecked(p.usar_faixa)
         for k, sp in self._spins_suporte().items():
@@ -399,14 +406,26 @@ class JanelaPrincipal(QMainWindow):
             faixa_inferior=self.s_faixa.value(), moldura_inferior=self.s_mold_inf.value(),
             passo=self.s_passo.value(), k_luz=self.s_k.value(), brilho=self.s_brilho.value(),
             contraste=self.s_contraste.value(), gama=self.s_gama.value(),
+            diametro=self.s_diametro.value(), furo_base=self.s_furo.value(),
             sup_base=self.c_base.isChecked(), sup_refletor=self.c_refl.isChecked(), sup_tampa=self.c_tampa.isChecked(),
             sup_interruptor=self.c_interruptor.isChecked(),
             **{k: sp.value() for k, sp in self._spins_suporte().items()})
 
     def _ajustar_visibilidade(self):
-        curva = self.formato.currentData() == CURVA
+        fmt = self.formato.currentData()
+        curva = fmt == CURVA
+        fechado = fmt in (CILINDRO, ESFERA)
         self.s_abertura.setEnabled(curva)
         self.l_largura.setText("Comprimento do arco" if curva else "Largura")
+        f = self.f_medidas
+        f.setRowVisible(self.s_largura, not fechado)
+        f.setRowVisible(self.s_abertura, not fechado)
+        f.setRowVisible(self.s_diametro, fechado)
+        f.setRowVisible(self.s_altura, fmt != ESFERA)
+        f.setRowVisible(self.s_furo, fmt == ESFERA)
+        self.l_borda.setText({CILINDRO: "Moldura do topo", ESFERA: "Moldura em volta do polo"}.get(
+            fmt, "Moldura (laterais e topo)"))
+        self.c_faixa.setText("Faixa lisa na abertura" if fmt == ESFERA else "Faixa inferior lisa")
         self.c_faixa.setVisible(not curva)
         faixa = curva or self.c_faixa.isChecked()
         self.s_faixa.setEnabled(faixa)
@@ -589,9 +608,14 @@ class JanelaPrincipal(QMainWindow):
             w, h = p.area_util
             linhas.append(f"Área útil da imagem: <b>{w:.1f} × {h:.1f} mm</b>")
             x, y, z = p.dimensoes_esperadas()
-            linhas.append(f"Peça: {x:.2f} × {y:.2f} × {z:.2f} mm (X × Y × Z)")
-            if p.formato == CURVA:
+            ate = "até " if p.formato == ESFERA else ""
+            linhas.append(f"Peça: {ate}{x:.2f} × {y:.2f} × {z:.2f} mm (X × Y × Z)")
+            if p.formato in (CURVA, CILINDRO, ESFERA):
                 linhas.append(f"Raio externo {p.raio_externo:.2f} mm, interno {p.raio_interno:.2f} mm")
+            if p.fechado:
+                linhas.append("A imagem dá a volta inteira; a emenda fica atrás.")
+            for a in p.avisos_formato():
+                linhas.append(f"<span style='color:#e0a040'>⚠ {a}</span>")
             mb = p.tamanho_stl_bytes / 1e6
             linhas.append(f"Malha: {p.n_triangulos:,} triângulos, STL ≈ {mb:.0f} MB".replace(",", "."))
             pw, ph = p.pixels_necessarios()

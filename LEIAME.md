@@ -65,6 +65,16 @@ e exporta as 4 peças. Brilho, contraste, gama, k e o recorte ficam como estavam
 mudar mais de 0,1 %, ele aplica as medidas, ajusta o recorte e pede para conferir antes do próximo clique.
 Tudo ou nada: se qualquer peça falhar, nenhum arquivo é gravado. O info recebe `modelo_de_negocio`.
 
+### Cilindro e Esfera (desde 0.6.0)
+
+- **Cilindro**: tubo de 360° sem refletor (diâmetro externo e altura). A imagem dá a volta inteira, com a
+  emenda atrás; moldura só em cima e faixa lisa embaixo (opcional). Face interna lisa.
+- **Esfera (globo)**: a foto vira um mapa (largura = longitude, 360°; altura = latitude, da abertura de baixo
+  até o polo), como um mapa-múndi. Aberta embaixo (padrão 60 mm, por onde entra a luz), apoiada num anel
+  plano; polo fechado com a moldura. Com abertura menor, a parte de baixo passa de 45° de balanço e o
+  programa avisa para ativar suporte no fatiador nessa faixa.
+- Os dois não têm base/refletor/tampa: o grupo Suporte só existe na Luminária curva.
+
 ## Placa de logo (desde 0.3.0)
 
 Painel de mesa com o logo em relevo, impresso em 2 ou 3 cores trocando o filamento por altura, e um suporte

@@ -87,8 +87,10 @@ FERRAMENTAS = [
                 "caminho": {"type": "string", "description": "Caminho da foto no PC"},
                 "nome": {"type": "string"},
                 "pasta": {"type": "string", "description": "Padrão: Documentos\\Litofanias"},
-                "formato": {"type": "string", "enum": ["curva", "plana"]},
+                "formato": {"type": "string", "enum": ["curva", "plana", "cilindro", "esfera"]},
                 "largura": {"type": "number"}, "altura": {"type": "number"},
+                "diametro": {"type": "number", "description": "Cilindro e esfera: diâmetro externo, mm"},
+                "furo_base": {"type": "number", "description": "Esfera: abertura de baixo, mm"},
                 "abertura_graus": {"type": "number"},
                 "base": {"type": "boolean"}, "refletor": {"type": "boolean"}, "tampa": {"type": "boolean"},
                 "sobrescrever": {"type": "boolean"},
@@ -262,7 +264,7 @@ def litofania_gerar(a: dict) -> list:
     from .nucleo.parametros import Parametros
     caminho = _caminho(a)
     p = Parametros()
-    for k in ("formato", "largura", "altura", "abertura_graus"):
+    for k in ("formato", "largura", "altura", "abertura_graus", "diametro", "furo_base"):
         if a.get(k) is not None:
             setattr(p, k, a[k] if k == "formato" else float(a[k]))
     for k, campo in (("base", "sup_base"), ("refletor", "sup_refletor"), ("tampa", "sup_tampa")):

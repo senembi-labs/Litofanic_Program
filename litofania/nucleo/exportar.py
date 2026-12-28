@@ -15,7 +15,7 @@ from .. import __version__
 from . import suporte as sup
 from .imagem import MapaEspessura, Recorte, mapa_espessura, previa_luz_bgr
 from .malha import gerar_malha, gravar_stl, verificar
-from .parametros import CURVA, Parametros
+from .parametros import CURVA, ESFERA, NOMES_FORMATO, Parametros
 
 PECAS_SUPORTE = ("base", "refletor", "tampa")
 
@@ -184,7 +184,7 @@ def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nom
         raise
     arquivos.append(caminho_prev)
 
-    avisos = list(mapa.avisos)
+    avisos = list(mapa.avisos) + p.avisos_formato()
     if problemas_sup:
         avisos.append("O suporte NÃO foi gravado:\n  - " + "\n  - ".join(problemas_sup))
     if ver_sup is not None:
@@ -194,7 +194,7 @@ def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nom
         "programa": f"Litofania Senembi {__version__}",
         "gerado_em": _dt.datetime.now().isoformat(timespec="seconds"),
         "foto": os.path.basename(foto_origem) if foto_origem else "",
-        "formato": "Luminária curva" if p.formato == CURVA else "Placa plana",
+        "formato": NOMES_FORMATO.get(p.formato, p.formato),
         "parametros": p.para_dict(),
         "medidas": {
             "dimensoes_mm": [round(v, 2) for v in ver.dimensoes_mm],
@@ -203,7 +203,9 @@ def exportar(cinza: np.ndarray, recorte: Recorte, p: Parametros, pasta: str, nom
             "triangulos": int(len(malha.F)),
             "tamanho_stl_bytes": 84 + 50 * int(len(malha.F)),
             **({"raio_externo_mm": round(p.raio_externo, 2), "raio_interno_mm": round(p.raio_interno, 2)}
-               if p.formato == CURVA else {}),
+               if p.formato == CURVA or p.fechado else {}),
+            **({"altura_mm": round(p.altura_esfera, 2), "abertura_de_baixo_mm": round(p.furo_base, 2)}
+               if p.formato == ESFERA else {}),
         },
         "recorte_px": {k: round(v, 2) for k, v in recorte.para_dict().items()},
         "foto_px": [int(cinza.shape[1]), int(cinza.shape[0])],
