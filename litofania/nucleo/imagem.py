@@ -148,8 +148,7 @@ def mapa_espessura(cinza: np.ndarray, recorte: Recorte, p: Parametros) -> MapaEs
     img = aplicar_ajustes(cinza, p)
     s0, s1, z0, z1 = p.janela
     nx, ny = p.grade
-    S = np.arange(nx) * p.passo
-    Z = np.arange(ny) * p.passo
+    S, Z = p.eixos()
     # s da esquerda (0) para a direita (W): coluna da foto cresce junto (sem espelhar)
     mapx = (recorte.x0 + (S - s0) / (s1 - s0) * (recorte.w - 1)).astype(np.float32)[None, :].repeat(ny, 0)
     # z de baixo para cima: linha da foto decresce (topo da foto no topo da peça)

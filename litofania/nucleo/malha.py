@@ -111,9 +111,10 @@ def gerar_malha(T: np.ndarray, p: Parametros, cancelado=lambda: False) -> Malha:
         if cancelado():
             raise InterruptedError
         # linhas espaçadas para fechar a altura exata (não k·passo, que erra quando altura/passo não é inteiro)
-        fz = np.linspace(0, p.altura, ny) if p.formato == CILINDRO else np.linspace(0, 1, ny)
+        fz = p.eixos()[1] if p.formato == CILINDRO else np.linspace(0, 1, ny)
         return _malha_fechada(T, np.linspace(0, 1, nx), fz, p)
-    S, Zs = np.meshgrid(np.arange(nx) * p.passo, np.arange(ny) * p.passo)
+    es, ez = p.eixos()
+    S, Zs = np.meshgrid(es, ez)
     s = np.concatenate([S.ravel(), S.ravel()])
     z = np.concatenate([Zs.ravel(), Zs.ravel()])
     t = np.concatenate([T.ravel(), np.zeros(T.size)])   # topo = relevo, fundo = face lisa
@@ -291,10 +292,11 @@ def malha_reduzida(T: np.ndarray, p: Parametros, max_lado: int = 120) -> Malha:
     iy = np.unique(np.r_[np.arange(0, ny, k), ny - 1])
     Tr = T[np.ix_(iy, ix)]
     if p.fechado:
-        fz = iy / (ny - 1) * (p.altura if p.formato == CILINDRO else 1.0)
+        fz = p.eixos()[1][iy] if p.formato == CILINDRO else iy / (ny - 1)
         return _malha_fechada(Tr, ix / (nx - 1), fz, p)
     q = Parametros(**{**p.para_dict()})
-    S, Zs = np.meshgrid(ix * p.passo, iy * p.passo)
+    es, ez = p.eixos()
+    S, Zs = np.meshgrid(es[ix], ez[iy])
     s = np.concatenate([S.ravel(), S.ravel()])
     z = np.concatenate([Zs.ravel(), Zs.ravel()])
     t = np.concatenate([Tr.ravel(), np.zeros(Tr.size)])

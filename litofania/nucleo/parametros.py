@@ -122,6 +122,21 @@ class Parametros:
         """(nx, ny) número de pontos da malha."""
         return int(round(self.comp_s / self.passo)) + 1, int(round(self.comp_z / self.passo)) + 1
 
+    def eixos(self):
+        """Coordenadas (s, z) das colunas e linhas da grade, em mm.
+
+        Quando a medida é múltipla do passo, k·passo (igual às versões anteriores, STL idêntico). Quando não é
+        (ex.: 100 mm com passo 0,3), as linhas são espaçadas por igual para fechar a medida exata; antes saía
+        99,9 mm e a exportação era recusada."""
+        import numpy as np
+        nx, ny = self.grade
+
+        def eixo(n, comp):
+            if abs((n - 1) * self.passo - comp) < 1e-9:
+                return np.arange(n) * self.passo
+            return np.linspace(0.0, comp, n)
+        return eixo(nx, self.comp_s), eixo(ny, self.comp_z)
+
     @property
     def n_triangulos(self) -> int:
         nx, ny = self.grade

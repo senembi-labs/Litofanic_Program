@@ -117,3 +117,22 @@ def test_projeto_antigo_abre_com_padroes():
         d.pop(k)
     p = Parametros.de_dict(d)
     assert (p.diametro, p.furo_base) == (100.0, 60.0)
+
+
+@pytest.mark.parametrize("kw", [
+    {"passo": 0.3},                                     # 100 / 0,3 não é inteiro: antes saía 99,9 mm
+    {"formato": "plana", "passo": 0.3},
+    {"largura": 135, "altura": 90, "passo": 0.4},
+    {"largura": 137, "passo": 0.35},
+    {"formato": CILINDRO, "passo": 0.3},
+])
+def test_passo_que_nao_divide_a_medida(cinza, kw):
+    p = Parametros(**kw)
+    malha, _ = _malha(cinza, p)
+    ver = verificar(malha, p)
+    assert ver.ok, ver.problemas
+
+
+def test_passo_que_divide_usa_k_vezes_passo():
+    s, z = Parametros().eixos()
+    assert np.array_equal(s, np.arange(751) * 0.2) and np.array_equal(z, np.arange(501) * 0.2)
